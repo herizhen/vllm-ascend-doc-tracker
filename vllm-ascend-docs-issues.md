@@ -1,6 +1,6 @@
 ﻿# vLLM Ascend Documentation Issues
 
-> 更新时间: 2026-11-23 08:37:37 | 仓库: vllm-project/vllm-ascend | Label: documentation | 共 187 条
+> 更新时间: 2026-11-30 09:29:54 | 仓库: vllm-project/vllm-ascend | Label: documentation | 共 199 条
 
 > Excel 版标红约定：整行红 = 新增 issue；单元格红 = 该字段本次发生变化。
 
@@ -51,7 +51,7 @@
 | 10797 | open | 否 | glm5, triage review, stale, llm-model | 是 | 否 | [#10797](https://github.com/vllm-project/vllm-ascend/issues/10797) |  |
 | 10801 | open | 否 | triage review, stale, llm-model, multi-modality-generate, kimi-k2.5 | 是 | 否 | [#10801](https://github.com/vllm-project/vllm-ascend/issues/10801) |  |
 | 10830 | open | 是 | triaged | 是 | 是 | [#10830](https://github.com/vllm-project/vllm-ascend/issues/10830) |  |
-| 11286 | open | 否 | triaged | 是 | 是 | [#11286](https://github.com/vllm-project/vllm-ascend/issues/11286) |  |
+| 11286 | closed | 否 | triaged | 是 | 是 | [#11286](https://github.com/vllm-project/vllm-ascend/issues/11286) |  |
 | 11392 | open | 否 | triaged | 是 | 否 | [#11392](https://github.com/vllm-project/vllm-ascend/issues/11392) |  |
 | 11711 | open | 是 | triaged, qwen-3.5, multimodal-understanding | 是 | 是 | [#11711](https://github.com/vllm-project/vllm-ascend/issues/11711) |  |
 | 11894 | open | 否 |  | 是 | 是 | [#11894](https://github.com/vllm-project/vllm-ascend/issues/11894) |  |
@@ -145,25 +145,25 @@
 | 18664 | open | 否 |  | 否 | 否 | [#18664](https://github.com/vllm-project/vllm-ascend/issues/18664) |  |
 | 18728 | open | 否 |  | 是 | 是 | [#18728](https://github.com/vllm-project/vllm-ascend/issues/18728) |  |
 | 18784 | open | 否 |  | 否 | 否 | [#18784](https://github.com/vllm-project/vllm-ascend/issues/18784) |  |
-| 18785 | open | 否 | llm-model, deepseek | 否 | 否 | [#18785](https://github.com/vllm-project/vllm-ascend/issues/18785) |  |
+| 18785 | closed | 否 | llm-model, deepseek | 否 | 否 | [#18785](https://github.com/vllm-project/vllm-ascend/issues/18785) |  |
 | 18912 | open | 否 |  | 否 | 否 | [#18912](https://github.com/vllm-project/vllm-ascend/issues/18912) |  |
 | 19139 | open | 否 | triaged, llm-model, deepseek-v4 | 是 | 是 | [#19139](https://github.com/vllm-project/vllm-ascend/issues/19139) |  |
 | 19162 | open | 否 | glm5, llm-model | 否 | 否 | [#19162](https://github.com/vllm-project/vllm-ascend/issues/19162) |  |
 | 19271 | open | 否 |  | 否 | 否 | [#19271](https://github.com/vllm-project/vllm-ascend/issues/19271) |  |
-| 19418 | open | 否 |  | 否 | 否 | [#19418](https://github.com/vllm-project/vllm-ascend/issues/19418) |  |
-| 19424 | open | 否 |  | 否 | 否 | [#19424](https://github.com/vllm-project/vllm-ascend/issues/19424) |  |
-| 19425 | open | 否 |  | 否 | 否 | [#19425](https://github.com/vllm-project/vllm-ascend/issues/19425) |  |
-| 19429 | open | 否 |  | 否 | 否 | [#19429](https://github.com/vllm-project/vllm-ascend/issues/19429) |  |
-| 19433 | open | 否 |  | 否 | 否 | [#19433](https://github.com/vllm-project/vllm-ascend/issues/19433) |  |
-| 19437 | open | 否 |  | 否 | 否 | [#19437](https://github.com/vllm-project/vllm-ascend/issues/19437) |  |
-| 19438 | open | 否 |  | 否 | 否 | [#19438](https://github.com/vllm-project/vllm-ascend/issues/19438) |  |
-| 19439 | open | 否 |  | 否 | 否 | [#19439](https://github.com/vllm-project/vllm-ascend/issues/19439) |  |
-| 19440 | open | 否 |  | 否 | 否 | [#19440](https://github.com/vllm-project/vllm-ascend/issues/19440) |  |
-| 19441 | open | 否 |  | 否 | 否 | [#19441](https://github.com/vllm-project/vllm-ascend/issues/19441) |  |
+| 19418 | closed | 否 |  | 否 | 否 | [#19418](https://github.com/vllm-project/vllm-ascend/issues/19418) |  |
+| 19424 | closed | 否 |  | 否 | 否 | [#19424](https://github.com/vllm-project/vllm-ascend/issues/19424) |  |
+| 19425 | closed | 否 |  | 否 | 否 | [#19425](https://github.com/vllm-project/vllm-ascend/issues/19425) |  |
+| 19429 | closed | 否 |  | 否 | 否 | [#19429](https://github.com/vllm-project/vllm-ascend/issues/19429) |  |
+| 19433 | closed | 否 |  | 否 | 否 | [#19433](https://github.com/vllm-project/vllm-ascend/issues/19433) |  |
+| 19437 | closed | 否 |  | 否 | 否 | [#19437](https://github.com/vllm-project/vllm-ascend/issues/19437) |  |
+| 19438 | closed | 否 |  | 否 | 否 | [#19438](https://github.com/vllm-project/vllm-ascend/issues/19438) |  |
+| 19439 | closed | 否 |  | 否 | 否 | [#19439](https://github.com/vllm-project/vllm-ascend/issues/19439) |  |
+| 19440 | closed | 否 |  | 否 | 否 | [#19440](https://github.com/vllm-project/vllm-ascend/issues/19440) |  |
+| 19441 | closed | 否 |  | 否 | 否 | [#19441](https://github.com/vllm-project/vllm-ascend/issues/19441) |  |
 | 19448 | open | 否 |  | 否 | 否 | [#19448](https://github.com/vllm-project/vllm-ascend/issues/19448) |  |
 | 19451 | open | 否 | glm5, llm-model | 否 | 是 | [#19451](https://github.com/vllm-project/vllm-ascend/issues/19451) |  |
-| 19452 | open | 否 |  | 否 | 否 | [#19452](https://github.com/vllm-project/vllm-ascend/issues/19452) |  |
-| 19454 | open | 否 |  | 否 | 否 | [#19454](https://github.com/vllm-project/vllm-ascend/issues/19454) |  |
+| 19452 | closed | 否 |  | 否 | 否 | [#19452](https://github.com/vllm-project/vllm-ascend/issues/19452) |  |
+| 19454 | closed | 否 |  | 否 | 否 | [#19454](https://github.com/vllm-project/vllm-ascend/issues/19454) |  |
 | 19466 | open | 否 |  | 否 | 是 | [#19466](https://github.com/vllm-project/vllm-ascend/issues/19466) |  |
 | 19554 | open | 是 | triaged, pd-disaggregation | 是 | 是 | [#19554](https://github.com/vllm-project/vllm-ascend/issues/19554) |  |
 | 19856 | open | 否 | glm5, llm-model | 是 | 是 | [#19856](https://github.com/vllm-project/vllm-ascend/issues/19856) |  |
@@ -177,7 +177,7 @@
 | 21182 | open | 否 | triaged, llm-model, deepseek | 是 | 否 | [#21182](https://github.com/vllm-project/vllm-ascend/issues/21182) |  |
 | 21189 | open | 否 | triaged, advanced-features, mtp/speculative-decode, architecture-features, flashcomm | 是 | 是 | [#21189](https://github.com/vllm-project/vllm-ascend/issues/21189) |  |
 | 21192 | open | 否 | triaged, llm-model, deepseek | 是 | 否 | [#21192](https://github.com/vllm-project/vllm-ascend/issues/21192) |  |
-| 21202 | open | 否 | triaged, wait-feedback | 是 | 否 | [#21202](https://github.com/vllm-project/vllm-ascend/issues/21202) |  |
+| 21202 | closed | 否 | triaged, wait-feedback | 是 | 否 | [#21202](https://github.com/vllm-project/vllm-ascend/issues/21202) |  |
 | 21208 | open | 否 | triaged, llm-model, deepseek | 是 | 否 | [#21208](https://github.com/vllm-project/vllm-ascend/issues/21208) |  |
 | 21335 | open | 否 | triaged, llm-model, deepseek, deepseek-v4 | 是 | 否 | [#21335](https://github.com/vllm-project/vllm-ascend/issues/21335) |  |
 | 21416 | open | 否 |  | 是 | 否 | [#21416](https://github.com/vllm-project/vllm-ascend/issues/21416) |  |
@@ -191,5 +191,17 @@
 | 22111 | open | 否 | llm-model, deepseek | 否 | 是 | [#22111](https://github.com/vllm-project/vllm-ascend/issues/22111) |  |
 | 22188 | open | 否 |  | 否 | 否 | [#22188](https://github.com/vllm-project/vllm-ascend/issues/22188) |  |
 | 22393 | open | 否 | llm-model, deepseek | 是 | 是 | [#22393](https://github.com/vllm-project/vllm-ascend/issues/22393) |  |
-| 22397 | open | 否 | llm-model, deepseek | 否 | 是 | [#22397](https://github.com/vllm-project/vllm-ascend/issues/22397) |  |
-| 22402 | open | 否 | llm-model, deepseek | 否 | 否 | [#22402](https://github.com/vllm-project/vllm-ascend/issues/22402) |  |
+| 22397 | closed | 否 | llm-model, deepseek | 否 | 是 | [#22397](https://github.com/vllm-project/vllm-ascend/issues/22397) |  |
+| 22402 | open | 否 | llm-model, deepseek | 是 | 否 | [#22402](https://github.com/vllm-project/vllm-ascend/issues/22402) |  |
+| 22991 | open | 否 |  | 是 | 是 | [#22991](https://github.com/vllm-project/vllm-ascend/issues/22991) |  |
+| 22994 | open | 否 |  | 否 | 是 | [#22994](https://github.com/vllm-project/vllm-ascend/issues/22994) |  |
+| 23165 | open | 否 | llm-model, deepseek | 否 | 是 | [#23165](https://github.com/vllm-project/vllm-ascend/issues/23165) |  |
+| 23306 | open | 否 | llm-model, deepseek | 否 | 否 | [#23306](https://github.com/vllm-project/vllm-ascend/issues/23306) |  |
+| 23359 | open | 否 | qwen-3.5, multimodal-understanding | 否 | 是 | [#23359](https://github.com/vllm-project/vllm-ascend/issues/23359) |  |
+| 23616 | open | 否 |  | 否 | 是 | [#23616](https://github.com/vllm-project/vllm-ascend/issues/23616) |  |
+| 23775 | open | 否 |  | 否 | 否 | [#23775](https://github.com/vllm-project/vllm-ascend/issues/23775) |  |
+| 23783 | open | 否 | glm5, llm-model | 否 | 否 | [#23783](https://github.com/vllm-project/vllm-ascend/issues/23783) |  |
+| 23810 | open | 否 | triaged | 是 | 否 | [#23810](https://github.com/vllm-project/vllm-ascend/issues/23810) |  |
+| 23811 | open | 否 |  | 否 | 否 | [#23811](https://github.com/vllm-project/vllm-ascend/issues/23811) |  |
+| 23812 | open | 否 |  | 否 | 否 | [#23812](https://github.com/vllm-project/vllm-ascend/issues/23812) |  |
+| 23813 | open | 否 |  | 否 | 否 | [#23813](https://github.com/vllm-project/vllm-ascend/issues/23813) |  |
