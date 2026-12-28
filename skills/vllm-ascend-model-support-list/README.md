@@ -1,0 +1,100 @@
+# vLLM Ascend 模型支持列表 Skill
+
+从 vLLM Ascend 目标版本分支的 `supported_models.md` 生成昇腾社区模型查询助手使用的 4-sheet 工作簿。
+
+## 适用场景
+
+- 目标版本的 `releases/vX.Y.Z` 分支已创建，需要在正式发布前准备好模型支持列表。
+- 发布后分支有新提交，需要刷新列表。
+
+## 规则摘要
+
+- **唯一来源**：`releases/vX.Y.Z` 分支最新提交下的 `docs/source/user_guide/support_matrix/supported_models.md`；不固定 tag，不使用 main。
+- **只收录 ✅**：`Support` 列为 🔵 / 🟡 / 🔴 / ❌ 的模型一律排除。
+- **固定 4 个 sheet**：大语言模型列表、嵌入模型支持列表、多模态理解模型列表、多模态生成模型列表；其中嵌入和多模态生成为空表，只保留表头。
+- **固定 13 列**，一行一个模型，产品系列为逗号分隔的多值。
+- **缺失字段回填**：源表没有的字段从 `assets/v0.30.0_baseline.xlsx` 同名模型复制；仍找不到则留空。
+- 不写性能数据，不修改上游 `supported_models.md`。
+
+## 目录结构
+
+```text
+vllm-ascend-model-support-list/
+├── SKILL.md                          # agent 执行说明
+├── README.md                         # 本文件
+├── assets/
+│   └── v0.30.0_baseline.xlsx         # v0.30.0 回填基线
+└── scripts/
+    └── gen_model_support_list.py     # 生成脚本
+```
+
+## 依赖
+
+- Python 3.8+
+- `openpyxl`
+- 可访问 GitHub；触发 API 限流时设置 `GITHUB_TOKEN`
+
+```powershell
+python -m pip install openpyxl
+```
+
+## 使用方法
+
+在工作区根目录执行：
+
+```powershell
+python .trae/skills/vllm-ascend-model-support-list/scripts/gen_model_support_list.py --version v0.34.0
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `--version` | 必填，目标版本，例如 `v0.34.0`，默认取 `releases/v0.34.0` 分支 |
+| `--ref` | 指定来源分支或 commit，默认 `releases/<version>` |
+| `--baseline-workbook` | 历史版本表格，默认 `assets/v0.30.0_baseline.xlsx` |
+| `--source` | 本地 md，仅离线校验，产物不得上传 |
+| `--commit` | 手工指定 commit，仅离线校验 |
+| `--out` | 输出目录，默认 `./model-support-list/<version>/` |
+
+输出：
+
+```text
+model-support-list/v0.34.0/
+├── vllm_ascend_model_support_list_v0.34.0.xlsx
+└── vllm_ascend_model_support_list_v0.34.0.md
+```
+
+## 工作簿说明
+
+| sheet | 内容 |
+| --- | --- |
+| 大语言模型列表 | Text-Only / Generative 的 ✅ 模型 |
+| 嵌入模型支持列表 | 空表，仅 13 列表头 |
+| 多模态理解模型列表 | Multimodal Language Models 的 ✅ 模型 |
+| 多模态生成模型列表 | 空表，仅 13 列表头 |
+
+13 列：模型名称、系列、多卡能力、数据类型、量化、MTP、数据并行、负载均衡、服务化、长序列、prompts（提示词）最大长度、产品系列、模型权重链接。
+
+空白表示源表和 v0.30.0 基线都没有对应数据，需要人工 review；空白不等于“不支持”。
+
+## 字段口径
+
+| 列 | 取值 |
+| --- | --- |
+| 系列 | 厂商级：DeepSeek、GLM、Qwen、Kimi、MiniMax 等 |
+| 多卡能力 | 从 v0.30.0 基线复制原文，含产品名与卡数 |
+| 数据类型 / 量化 / prompts 最大长度 / 模型权重链接 | 源表没有，从 v0.30.0 基线复制 |
+| MTP / 数据并行 / 负载均衡 / 服务化 / 长序列 | 源表特性列按产品聚合，任一产品 ✅ 即“支持” |
+| 产品系列 | 合并所有产品页签，按 A2、A3、950、300I Duo 顺序逗号分隔 |
+
+## 维护
+
+- **扩展回填范围**：用完整的 v0.30.0 工作簿替换 `assets/v0.30.0_baseline.xlsx`，脚本按“模型名称”列自动匹配。
+- **新增厂商**：在 `scripts/gen_model_support_list.py` 的 `VENDOR_PREFIXES` 中补充前缀。
+- **新增硬件页签**：补充 `PRODUCT_SERIES`、`PRODUCT_SERIES_NAME` 映射。
+- **上游表结构变化**：脚本会直接失败并提示缺失的列，不要绕过校验。
+
+## 注意
+
+- 上传前确认 `releases/vX.Y.Z` 的 HEAD 未变化；若已变化，重跑脚本后再上传。
+- 不要手工修改生成的 xlsx；需要调整时改源表或基线，再重新生成。
+- 池化模型不写入上传件，嵌入模型支持列表按模板要求保持空表。
