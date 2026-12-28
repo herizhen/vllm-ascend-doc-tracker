@@ -273,6 +273,120 @@ def absolutize(link: str, source_path: str, ref: str) -> str:
     return f"https://github.com/{REPO}/blob/{ref}/{target}"
 
 
+def version_at_least(version: str, since: str) -> bool:
+    def parse(value: str) -> tuple[int, ...]:
+        return tuple(int(part) for part in re.findall(r"\d+", value)[:3])
+    return parse(version) >= parse(since)
+
+
+def parse_tutorial_models(title: str) -> list[str]:
+    """从教程标题括号中的规格列表解析具体型号，如 Qwen3-Dense (Qwen3-0.6B/1.7B/4B/8B/14B/32B)。"""
+    match = re.search(r"[（(]([^()（）]+/[^()（）]+)[)）]", title)
+    if not match:
+        return []
+    items = [item.strip() for item in match.group(1).split("/") if item.strip()]
+    if len(items) < 2:
+        return []
+    param = re.match(r"^(.*?)([Aa]?\d+(?:\.\d+)?[BbMm])$", items[0])
+    prefix = param.group(1) if param else ""
+    models = [items[0]]
+    for item in items[1:]:
+        if re.fullmatch(r"[Aa]?\d+(?:\.\d+)?[BbMm]", item):
+            if not prefix:
+                return []
+            models.append(prefix + item)
+        else:
+            models.append(item)
+    return models
+
+
+def parse_discontinued(text: str) -> dict[str, str]:
+    """解析教程中的日落说明：`<Model> model has been discontinued since vLLM Ascend vX.Y.Z`。"""
+    result: dict[str, str] = {}
+    pattern = re.compile(
+        r"([A-Za-z0-9][A-Za-z0-9.\-]*)\s+model(?:s)?\s+(?:has|have)\s+been\s+discontinued\s+since\s+vLLM[\s\-]?Ascend\s+`?(v\d+\.\d+\.\d+)`?",
+        re.IGNORECASE,
+    )
+    for match in pattern.finditer(text):
+        result[match.group(1)] = match.group(2)
+    return result
+
+
+def load_tutorials(links: list[str], source_path: str, ref: str) -> dict[str, dict[str, object]]:
+    """下载 ✅ 模型对应的教程文档，提取标题中的具体规格列表与日落说明。"""
+    cache: dict[str, dict[str, object]] = {}
+    for link in sorted(set(links)):
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(source_path), link))
+        try:
+            text = http_get(f"{RAW}/{ref}/{path}").decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            fail(f"下载模型教程 {path} 失败：{describe_http_error(exc)}")
+        title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
+        cache[link] = {
+            "path": path,
+            "title": title,
+            "models": parse_tutorial_models(title),
+            "discontinued": parse_discontinued(text),
+        }
+    return cache
+
+
+# 平台口径明确不写入的具体规格（教程拆分后也排除）
+EXCLUDED_MODELS = {
+    "Qwen3-0.6B",
+    "Qwen3-1.7B",
+    "Qwen3-4B",
+}
+
+
+def expand_by_tutorial(
+    records: list[dict],
+    tutorials: dict[str, dict[str, object]],
+    version: str,
+) -> tuple[list[dict], dict[str, list[str]], list[str], list[str]]:
+    """按教程标题拆分泛指型号，按教程日落说明与平台排除口径过滤型号。"""
+    output: list[dict] = []
+    expanded: dict[str, list[str]] = {}
+    removed: set[str] = set()
+    excluded: set[str] = set()
+    for record in records:
+        meta = tutorials.get(record.get("doc", ""), {})
+        concrete = list(meta.get("models") or [])
+        discontinued: dict[str, str] = dict(meta.get("discontinued") or {})
+        prefix = ""
+        if concrete:
+            param = re.match(r"^(.*?)([Aa]?\d+(?:\.\d+)?[BbMm])$", concrete[0])
+            prefix = param.group(1).rstrip("-") if param else ""
+        if concrete and prefix and record["name"].startswith(prefix) and record["name"] not in concrete:
+            kept: list[str] = []
+            for model in concrete:
+                if model in EXCLUDED_MODELS:
+                    excluded.add(model)
+                    continue
+                since = discontinued.get(model)
+                if since and version_at_least(version, since):
+                    removed.add(model)
+                    continue
+                kept.append(model)
+            if not kept:
+                continue
+            expanded[record["name"]] = kept
+            for model in kept:
+                item = dict(record)
+                item["name"] = model
+                output.append(item)
+        else:
+            if record["name"] in EXCLUDED_MODELS:
+                excluded.add(record["name"])
+                continue
+            since = discontinued.get(record["name"])
+            if since and version_at_least(version, since):
+                removed.add(record["name"])
+                continue
+            output.append(record)
+    return output, expanded, sorted(removed), sorted(excluded)
+
+
 def build_columns(header: list[str], second: list[str] | None) -> dict[str, int]:
     """把两行表头合并成 列名 -> 下标。第二行用 ^^ 表示继承上一行。"""
     labels: list[str] = []
@@ -421,18 +535,31 @@ def parse(text: str) -> list[dict]:
     return records
 
 
-def derive_family(name: str) -> str:
-    """取厂商级模型族：模型名开头的厂商/系列标识，如 DeepSeek、GLM、Qwen。"""
+def derive_series(name: str) -> str:
+    """取具体型号系列：Qwen 保留版本与子系列（如 Qwen3.6、Qwen3-VL、Qwen3.5-Dense），其他厂商取厂商标识（如 DeepSeek、GLM、MiniMax、kimi）。"""
     families: list[str] = []
     for part in re.split(r"\s+/\s+", name):
         text = part.strip()
         lowered = text.lower()
-        family = next((prefix for prefix in VENDOR_PREFIXES if lowered.startswith(prefix.lower())), "")
-        if not family:
+        vendor = next((prefix for prefix in VENDOR_PREFIXES if lowered.startswith(prefix.lower())), "")
+        if not vendor:
             match = re.match(r"[A-Za-z]+", text)
-            family = match.group(0) if match else text.split("-")[0]
-        if family and family not in families:
-            families.append(family)
+            vendor = match.group(0) if match else text.split("-")[0]
+        if vendor.lower() == "kimi":
+            vendor = "kimi"
+        if vendor.lower() == "qwen":
+            tokens = text.split("-")
+            while len(tokens) > 1 and (
+                PARAM_TOKEN.fullmatch(tokens[-1])
+                or re.fullmatch(r"\d{4}", tokens[-1])
+                or tokens[-1].lower() in {"flash", "next", "pro", "preview", "instruct", "thinking", "base"}
+            ):
+                tokens.pop()
+            series = "-".join(tokens)
+        else:
+            series = vendor
+        if series and series not in families:
+            families.append(series)
     return " / ".join(families)
 
 
@@ -473,22 +600,18 @@ def aggregate_status(values: list[str]) -> str:
 
 
 def service_status(features: dict[str, object]) -> str:
-    pd = str(features.get("pd", ""))
+    pd = normalize_status(str(features.get("pd", "")))
     if pd:
-        return normalize_status(pd)
+        return pd if pd in LEGEND else ""
     candidates = [str(features.get("kvpp", ""))]
     for key in ("mooncake", "memcache", "offload"):
         candidates.extend(str(item) for item in features.get(key, []))
-    values = [item for item in candidates if item]
-    if not values:
-        return ""
-    if "✅" in values:
-        return "✅"
-    if "🟡" in values:
-        return "🟡"
-    if "🔵" in values:
-        return "🔵"
-    return "❌"
+    values = [normalize_status(item) for item in candidates if str(item).strip()]
+    values = [value for value in values if value in LEGEND]
+    for status in ("✅", "🟡", "🔵", "❌"):
+        if status in values:
+            return status
+    return ""
 
 
 def long_seq_status(features: dict[str, object]) -> str:
@@ -539,10 +662,10 @@ def candidate_keys(name: str) -> list[str]:
     return [re.sub(r"[^a-z0-9]", "", candidate.lower()) for candidate in candidates]
 
 
-def load_baseline_workbook(path: Path) -> dict[str, dict[str, str]]:
-    """读取历史版本工作簿，按模型名保存整行字段，用于缺失字段回填。"""
+def load_baseline_workbook(path: Path) -> dict[str, list[dict[str, str]]]:
+    """读取历史版本工作簿，按模型名保存整行字段列表，用于缺失字段回填与重名检测。"""
     workbook = load_workbook(path, data_only=True)
-    rows: dict[str, dict[str, str]] = {}
+    rows: dict[str, list[dict[str, str]]] = {}
     for worksheet in workbook.worksheets:
         data = list(worksheet.iter_rows(values_only=True))
         header_index = None
@@ -558,19 +681,27 @@ def load_baseline_workbook(path: Path) -> dict[str, dict[str, str]]:
         for row in data[header_index + 1:]:
             if name_index >= len(row) or not row[name_index]:
                 continue
-            record: dict[str, str] = {}
+            record: dict[str, str] = {"__sheet__": worksheet.title}
             for index, field in enumerate(header):
                 if field in TEMPLATE_FIELDS and index < len(row):
                     value = row[index]
                     record[field] = str(value).strip() if value is not None else ""
-            rows[name_keys(str(row[name_index]))[0]] = record
+            rows.setdefault(name_keys(str(row[name_index]))[0], []).append(record)
     return rows
 
 
-def lookup_baseline(name: str, baseline: dict[str, dict[str, str]]) -> dict[str, str]:
+def lookup_baseline(name: str, baseline: dict[str, list[dict[str, str]]]) -> dict[str, str]:
     for key in candidate_keys(name):
-        if key in baseline:
-            return baseline[key]
+        hits = baseline.get(key)
+        if not hits:
+            continue
+        if len(hits) > 1:
+            detail = "、".join(
+                f"{hit.get('模型名称', '')}（{hit.get('__sheet__', '未知 sheet')}）" for hit in hits
+            )
+            warn(f"基线名称 {name} 无法唯一匹配（{detail}），相关字段已留空，待人工确认")
+            return {}
+        return hits[0]
     return {}
 
 
@@ -581,9 +712,9 @@ def parallel_dims(records: list[dict]) -> str:
     for record in records:
         features = record["features"]
         for name, key, simple_key in PARALLEL_DIMS:
-            value = str(features.get(key, ""))
+            value = normalize_status(str(features.get(key, "")))
             if not value and simple_key:
-                value = str(features.get(simple_key, ""))
+                value = normalize_status(str(features.get(simple_key, "")))
             if value == "✅" and name not in supported:
                 supported.append(name)
             elif value == "🟡":
@@ -600,7 +731,7 @@ def parallel_dims(records: list[dict]) -> str:
     return EMPTY
 
 
-def aggregate_records(records: list[dict], baseline: dict[str, dict[str, str]]) -> list[dict]:
+def aggregate_records(records: list[dict], baseline: dict[str, list[dict[str, str]]]) -> list[dict]:
     groups: dict[tuple[str, str], list[dict]] = {}
     for record in records:
         sheet = SHEET_BY_TYPE.get(record["type"])
@@ -619,9 +750,10 @@ def aggregate_records(records: list[dict], baseline: dict[str, dict[str, str]]) 
         products.sort(key=lambda code: PRODUCT_CODE_ORDER.index(code) if code in PRODUCT_CODE_ORDER else 99)
         product_text = ",".join(PRODUCT_SERIES_NAME.get(code, code) for code in products)
 
+        fallback = lookup_baseline(name, baseline)
         cells = [
             name,
-            derive_family(name),
+            fallback.get("系列") or derive_series(name),
             EMPTY,
             EMPTY,
             EMPTY,
@@ -634,10 +766,12 @@ def aggregate_records(records: list[dict], baseline: dict[str, dict[str, str]]) 
             product_text,
             EMPTY,
         ]
-        fallback = lookup_baseline(name, baseline)
         for index, field in enumerate(TEMPLATE_FIELDS):
             if index >= 2 and cells[index] == EMPTY and fallback.get(field):
-                cells[index] = fallback[field]
+                value = fallback[field]
+                if field == "模型权重链接":
+                    value = value.replace("`", "")
+                cells[index] = value
         rows.append({"sheet": sheet, "name": name, "cells": cells, "line": items[0]["line"]})
 
     rows.sort(key=lambda row: (SHEET_ORDER.index(row["sheet"]), row["line"]))
@@ -689,6 +823,12 @@ def write_workbook(path: Path, rows: list[dict]) -> None:
     workbook.save(path)
 
 
+def ensure_no_forbidden(text: str) -> None:
+    for word in FORBIDDEN_WORDS:
+        if word.lower() in text.lower():
+            fail(f"产物中出现禁止的性能类词汇：{word}")
+
+
 def write_markdown(
     path: Path,
     rows: list[dict],
@@ -727,9 +867,7 @@ def write_markdown(
         lines.append("")
 
     text = "\n".join(lines)
-    for word in FORBIDDEN_WORDS:
-        if word.lower() in text.lower():
-            fail(f"产物中出现禁止的性能类词汇：{word}")
+    ensure_no_forbidden(text)
     path.write_text(text, encoding="utf-8")
 
 
@@ -753,15 +891,29 @@ def main() -> None:
         warn("使用本地源文件模式，产物仅供校验，不得上传")
     else:
         version, ref, commit = resolve_source_ref(args.version, args.ref)
-        source_path, text = download_source(ref)
+        # 固定到解析出的 commit 下载，避免分支在解析与下载之间移动导致内容与记录的 commit 不一致
+        source_path, text = download_source(commit)
+        if not re.fullmatch(r"[0-9a-f]{40}", ref):
+            _, _, latest = resolve_source_ref(args.version, args.ref)
+            if latest != commit:
+                fail(f"分支 {ref} 的 HEAD 在生成期间发生变化（{commit[:12]} -> {latest[:12]}），请重跑脚本")
 
+    pin = commit or ref
     records = parse(text)
+    tutorials = load_tutorials([record["doc"] for record in records if record.get("doc")], source_path, pin)
+    records, expanded_map, tutorial_removed, platform_excluded = expand_by_tutorial(records, tutorials, version)
+    for generic, concrete in expanded_map.items():
+        print(f"[EXPAND] {generic} -> " + "、".join(concrete))
+    if tutorial_removed:
+        print("[SKIP] 教程标注已日落，未写入：" + "、".join(tutorial_removed))
+    if platform_excluded:
+        print("[SKIP] 平台口径不写入：" + "、".join(platform_excluded))
     for record in records:
-        record["doc"] = absolutize(record["doc"], source_path, ref)
+        record["doc"] = absolutize(record["doc"], source_path, pin)
     records = sort_records(records)
     validate(records)
 
-    baseline: dict[str, dict[str, str]] = {}
+    baseline: dict[str, list[dict[str, str]]] = {}
     baseline_path = Path(args.baseline_workbook) if args.baseline_workbook else None
     if baseline_path and baseline_path.exists():
         baseline = load_baseline_workbook(baseline_path)
@@ -772,13 +924,16 @@ def main() -> None:
     rows = aggregate_records(records, baseline)
     skipped = sorted({record["name"] for record in records if record["type"] not in SHEET_BY_TYPE})
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    source_url = f"https://github.com/{REPO}/blob/{ref}/{source_path}"
+    source_url = f"https://github.com/{REPO}/blob/{pin}/{source_path}"
 
     out_dir = Path(args.out) if args.out else Path.cwd() / "model-support-list" / version
     out_dir.mkdir(parents=True, exist_ok=True)
     xlsx_path = out_dir / f"vllm_ascend_model_support_list_{version}.xlsx"
     md_path = out_dir / f"vllm_ascend_model_support_list_{version}.md"
 
+    for row in rows:
+        for cell in row["cells"]:
+            ensure_no_forbidden(str(cell))
     write_workbook(xlsx_path, rows)
     write_markdown(md_path, rows, version, ref, source_url, commit, digest)
 
