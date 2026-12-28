@@ -10,10 +10,10 @@
     - 输出 CSV（增量数据源）、XLSX（Excel 查看+标红）、MD（仓库内阅读）。
 
 .EXAMPLE
-    .\vllm-ascend-docs-issues.ps1 -Token ghp_xxx
+    .\docs-issues\vllm-ascend-docs-issues.ps1 -Token ghp_xxx
 
 .EXAMPLE
-    .\vllm-ascend-docs-issues.ps1 -RefreshAll
+    .\docs-issues\vllm-ascend-docs-issues.ps1 -RefreshAll
 
 .NOTES
     Excel 输出依赖 ImportExcel 模块：Install-Module ImportExcel -Scope CurrentUser

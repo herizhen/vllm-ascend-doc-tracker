@@ -38,9 +38,9 @@ jobs:
         shell: pwsh
         run: |
           if ('${{ inputs.refresh_all }}' -eq 'true') {
-            ./vllm-ascend-docs-issues.ps1 -RefreshAll
+            ./docs-issues/vllm-ascend-docs-issues.ps1 -RefreshAll
           } else {
-            ./vllm-ascend-docs-issues.ps1
+            ./docs-issues/vllm-ascend-docs-issues.ps1
           }
 
       - name: Commit and push changes
@@ -48,7 +48,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add vllm-ascend-docs-issues.csv vllm-ascend-docs-issues.xlsx vllm-ascend-docs-issues.md
+          git add docs-issues/vllm-ascend-docs-issues.csv docs-issues/vllm-ascend-docs-issues.xlsx docs-issues/vllm-ascend-docs-issues.md
           if git diff --staged --quiet; then
             echo "表格无变化，跳过提交"
             exit 0
