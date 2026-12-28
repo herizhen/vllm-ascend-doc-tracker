@@ -1,0 +1,156 @@
+---
+name: vllm-ascend-model-support-list
+description: Build the Ascend model support list from the vLLM Ascend releases/vX.Y.Z branch supported_models, keeping only ✅ Supported rows. Use before or after release to prepare the 模型支持列表. Do not use for main branch or for editing the upstream doc.
+---
+
+# vLLM Ascend 模型支持列表（昇腾社区模型助手）
+
+## 触发条件
+
+在以下情况执行本流程：
+
+- 目标版本的 `releases/vX.Y.Z` 分支已创建，需要在正式发布前准备好模型支持列表。
+- 发布后分支有新提交，需要刷新列表。
+
+以下情况不执行：修改上游 `supported_models.md`、评估模型性能、维护模型教程、整理 main 分支的模型状态。
+
+## 硬性规则
+
+1. **唯一来源**：目标版本分支 `releases/vX.Y.Z` 最新提交下的 `docs/source/user_guide/support_matrix/supported_models.md`（旧版本为 `docs/source/user_guide/supported_models.md`，脚本自动回退）。
+2. **不依赖正式 tag**：不等 `vX.Y.Z` 正式发布，也不使用 tag 快照；默认以执行时刻的分支 HEAD 为准。
+3. **禁止替代来源**：main 分支、readthedocs 渲染页、release notes、issue、上一版本列表、模型 tutorial、人工记忆均不得作为数据来源。
+4. **只收录 ✅**：仅保留 `Support` 列等于 ✅（Supported）的行。🔵 Experimental、🟡 Unverified、🔴 Unmaintained、❌ Unsupported 一律不收录，不降级、不推测、不合并。
+5. **全量重生成**：每次以执行时刻的分支 HEAD 重新生成，禁止在上一版本列表上增删修补。上一版本有、本次不是 ✅ 的模型必须消失。
+6. **不改写数据**：模型名照抄源表显示名（仅去掉 Markdown 链接和 `(Experimental)` 后缀），不中文化、不合并型号、不补充源中没有的模型。
+7. **缺失字段回填**：源表没有的字段，从内置 v0.30.0 基线工作簿的同名模型行复制原文；基线也找不到（新增模型或名称无法唯一对应）时置空，不得用默认值、教程或其他页面补齐。空白不等于"不支持"。
+8. **不写性能数据**：产物中不得出现吞吐、时延、加速比、精度数值或推荐配置。
+9. **不修改上游**：不得编辑 vLLM Ascend 仓库中的 `supported_models.md`。
+10. **失败即停**：任一校验不通过就中止，不产出"部分正确"的列表，不做手工绕过。
+
+## 执行流程
+
+### 第 1 步：确认分支
+
+确认目标版本的 `releases/vX.Y.Z` 分支已创建（例如 `releases/v0.34.0`）。分支不存在时停止，不得改用 main 或 tag。
+
+### 第 2 步：运行生成脚本
+
+脚本是本流程唯一允许的生成方式，不要手工抄表。
+
+```powershell
+python .trae/skills/vllm-ascend-model-support-list/scripts/gen_model_support_list.py --version v0.34.0
+```
+
+若 `python` 不在 PATH，先定位解释器再执行：
+
+```powershell
+$py = (Get-Command python -ErrorAction SilentlyContinue).Source
+if (-not $py) { $py = "C:\Users\$env:USERNAME\AppData\Local\Programs\Python\Python311\python.exe" }
+& $py .trae/skills/vllm-ascend-model-support-list/scripts/gen_model_support_list.py --version v0.34.0
+```
+
+skill 安装在全局目录时改用 `~/.trae-cn/skills/vllm-ascend-model-support-list/scripts/gen_model_support_list.py`。在任意目录执行时使用脚本绝对路径。
+
+| 参数 | 说明 |
+| --- | --- |
+| `--version` | 必填，目标发布版本，如 `v0.34.0`，默认取 `releases/v0.34.0` 分支 |
+| `--ref` | 指定来源分支或 commit，默认 `releases/<version>`；仅在需要复现某次提交时使用 |
+| `--out` | 输出目录，默认 `./model-support-list/<version>/` |
+| `--source` | 本地 md 文件，仅用于离线校验，产物不得上传 |
+| `--commit` | 手工指定 commit，仅用于离线校验 |
+| `--baseline-workbook` | 历史版本表格，默认使用 skill 内置的 `assets/v0.30.0_baseline.xlsx`；可替换为完整 v0.30.0 工作簿 |
+
+脚本会完成：解析分支 HEAD、下载源文件、加载基线回填多卡能力、按硬件页签解析表格、过滤 ✅、生成 4-sheet 工作簿与 Markdown、执行强校验。GitHub API 触发限流时设置 `GITHUB_TOKEN` 后重试。
+
+### 第 3 步：核对输出
+
+读取脚本摘要，确认来源 ref、commit、各 sheet 条目数和 `[MISS]` 缺失字段数量与预期一致，并打开 Markdown 抽查至少 3 条 ✅ 模型能回到源文件对应行。
+
+### 第 4 步：上传
+
+上传 xlsx 工作簿到昇腾社区模型助手，产品系列按行内取值用于产品查询，版本号在平台侧选择 `vX.Y.Z`。发布前可先完成审核，正式发布时上传。不得改动工作表名称、顺序和表头。
+
+## 产物
+
+输出目录：`./model-support-list/<version>/`
+
+| 文件 | 用途 | 要求 |
+| --- | --- | --- |
+| `vllm_ascend_model_support_list_<version>.xlsx` | 上传件 | 固定 4 个 sheet，每页 13 列固定顺序，不得增列、改列名 |
+| `vllm_ascend_model_support_list_<version>.md` | 审核与展示件 | 头部记录目标版本、来源 ref、commit、sha256、生成时间 |
+
+### 工作表结构
+
+| 顺序 | sheet 名 | 内容 | 行数 |
+| --- | --- | --- | --- |
+| 1 | 大语言模型列表 | 源表 Text-Only Language Models / Generative Models 的 ✅ 模型 | 以脚本摘要为准 |
+| 2 | 嵌入模型支持列表 | 空表，仅保留 13 列表头 | 0 |
+| 3 | 多模态理解模型列表 | 源表 Multimodal Language Models 的 ✅ 模型 | 以脚本摘要为准 |
+| 4 | 多模态生成模型列表 | 空表，仅保留 13 列表头 | 0 |
+
+- 池化模型（Pooling Models）按模板要求不写入任何 sheet，脚本会打印 `[SKIP]` 并列出被排除的模型名。
+- 嵌入模型支持列表和多模态生成模型列表必须存在，即使没有数据也不能删除。
+- 13 列固定为：模型名称、系列、多卡能力、数据类型、量化、MTP、数据并行、负载均衡、服务化、长序列、prompts（提示词）最大长度、产品系列、模型权重链接。
+
+## 字段映射口径
+
+| 平台列 | 取值规则 |
+| --- | --- |
+| 模型名称 | 源表 Model 显示名；同一模型在不同产品页签合并为一行 |
+| 系列 | 厂商级模型族：取模型名开头的厂商/系列标识（DeepSeek、GLM、Qwen、Kimi、MiniMax、Hy、Gemma 等），去掉版本、变体和参数量 |
+| 多卡能力 | 源表无对应列，从 v0.30.0 基线同名行复制原文；无匹配或新增模型留空 |
+| 数据类型 | 源表无对应列，从 v0.30.0 基线同名行复制原文；无匹配留空 |
+| 量化 | 源表无对应列，从 v0.30.0 基线同名行复制原文；无匹配留空 |
+| MTP | 汇总该模型所有产品页签的 MTP 状态：任一 ✅ 为支持，否则任一 🟡 为未验证，否则 🔵 为实验性，否则 ❌ 为不支持；数字视为支持 |
+| 数据并行 | 该模型所有产品页签中为 ✅ 的并行维度，按 `TP、PP、EP、DP` 顺序输出；无 ✅ 但存在 🟡 时为未验证 |
+| 负载均衡 | EPLB 状态，聚合规则同 MTP |
+| 服务化 | 300I Duo 取 Prefill-decode Disaggregation；大表取 KVPP、Mooncake、Memcache、KV Cache Offloading，按产品页签聚合 |
+| 长序列 | CP（PCP/DCP）状态，聚合规则同 MTP |
+| prompts（提示词）最大长度 | 源表无对应列，从 v0.30.0 基线同名行复制原文；无匹配留空 |
+| 产品系列 | 合并该模型所有 ✅ 产品页签，按固定顺序去重后用逗号分隔：`Atlas A2系列产品,Atlas A3系列产品,Ascend 950PR&950DT系列产品,Atlas 300I Duo 推理卡` |
+| 模型权重链接 | 源表无对应列，从 v0.30.0 基线同名行复制原文；无匹配留空 |
+
+说明：一行承载一个模型，产品系列是多值单元格，用于按产品查询时筛选。950/A2-A3 是特性矩阵大表，Atlas 300I Duo 是精简表，两者列不同，因此同一模型在不同产品页签的特性状态会按“任一支持即支持”的规则聚合。
+
+## 上传前校验清单
+
+全部勾选后才允许上传：
+
+- [ ] `releases/vX.Y.Z` 分支存在，且本次生成未使用 main、tag 或旧产物
+- [ ] 脚本退出码为 0，无 `[ERROR]`
+- [ ] 工作簿恰好 4 个 sheet，名称和顺序为 大语言模型列表、嵌入模型支持列表、多模态理解模型列表、多模态生成模型列表
+- [ ] 每个 sheet 的表头与 13 列模板逐字一致，没有多列或少列
+- [ ] 嵌入模型支持列表、多模态生成模型列表为空表且未删除
+- [ ] 大语言模型列表、多模态理解模型列表的条目数等于源文件中对应章节的 ✅ 行数，抽查 3 条与源文件一致
+- [ ] 列表中 0 条 🔵 / 🟡 / 🔴 / ❌
+- [ ] Markdown 头部的来源 ref 与版本匹配，commit 与生成时分支 HEAD 一致
+- [ ] 生成之后分支 HEAD 未变化；若已变化，重跑脚本并重新审核
+- [ ] 大语言模型列表、多模态理解模型列表每个模型一行，产品系列为逗号分隔的多值
+- [ ] 已确认 `[MISS]` 列出的空白字段是源表确实没有，而不是解析遗漏
+- [ ] 上一版本存在但本次已降级或删除的模型不再出现
+- [ ] 产物中无任何性能数据、无推荐配置
+- [ ] 未使用 `--source` 的产物
+
+## 失败处理
+
+| 现象 | 处理 |
+| --- | --- |
+| `releases/vX.Y.Z` 分支不存在 | 确认分支已创建，不得改用 main 或 tag |
+| GitHub API 403 / 429 | 设置 `GITHUB_TOKEN`，或等限额重置后重跑 |
+| 源文件路径变更 | 只更新脚本中的 `SOURCE_PATHS`，不改解析逻辑 |
+| 表头缺 `Model` 或 `Support` 列 | 停止，人工确认新版格式后再适配 |
+| 出现新增硬件页签 | 脚本按页签原名输出并告警，确认产品系列命名后补充 `PRODUCT_SERIES` 映射 |
+| ✅ 行缺 tutorials 链接 | 停止，向上游仓库反馈补齐文档 |
+| Support 取值无法识别 | 停止，确认是否新增状态后再适配 |
+| 条目数为 0 或明显异常 | 停止，不得上传空列表或残缺列表 |
+| 平台要求某列必填但源表为空 | 由人工 review 补齐后再上传；不得编造取值 |
+| 池化模型需要写入嵌入模型支持列表 | 先确认模板规则；当前规则要求该 sheet 为空，不得自行写入 |
+
+## 边界说明
+
+- 默认来源是 release 分支最新提交，不是 tag。发布后若分支仍有新提交，需重新生成并重新上传。
+- 池化模型（如 SigLIP2、Qwen3-Embedding）不进上传件；嵌入模型支持列表按模板要求保持空表。
+- 缺失字段优先从内置 v0.30.0 基线复制；名称无法唯一对应（如 Qwen3-Dense、Qwen3-VL、Qwen3.5-Dense）或新增模型保持空白，待人工 review。
+- 内置基线当前覆盖 15 个与 v0.34.0 对应的模型；如需覆盖更多历史型号，用完整的 v0.30.0 工作簿替换 `assets/v0.30.0_baseline.xlsx`。
+- `structured_decisions_models.md` 等其他页面不属于本列表来源；社区若要求收录，先修改本 skill 的规则，再扩展脚本。
+- 本 skill 只负责生成与校验，上传动作由执行人完成；上传后把目标版本、来源 ref、commit、条目数、上传时间登记到发布记录。
