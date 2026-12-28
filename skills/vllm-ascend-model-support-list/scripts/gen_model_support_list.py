@@ -570,6 +570,12 @@ PRODUCT_SERIES_NAME = {
     "950": "Ascend 950PR&950DT系列产品",
     "300I": "Atlas 300I Duo 推理卡",
 }
+HARDWARE_NAME = {
+    "A2": "Atlas 800I A2 推理服务器",
+    "A3": "Atlas 800I A3 超节点服务器",
+    "950": "Ascend 950DT 系列产品",
+    "300I": "Atlas 300I Duo 推理卡",
+}
 PARAM_TOKEN = re.compile(r"^[Aa]?\d+(?:\.\d+)?[BbMm]$")
 PARALLEL_DIMS = [
     ("TP", "tp", "tp_simple"),
@@ -705,22 +711,56 @@ def lookup_baseline(name: str, baseline: dict[str, list[dict[str, str]]]) -> dic
     return {}
 
 
-def parallel_dims(records: list[dict]) -> str:
+def join_cn(names: list[str]) -> str:
+    if len(names) <= 1:
+        return "".join(names)
+    if len(names) == 2:
+        return f"{names[0]}和{names[1]}"
+    return "、".join(names[:-1]) + "和" + names[-1]
+
+
+def ordered_codes(records: list[dict]) -> list[str]:
+    codes: list[str] = []
+    for record in records:
+        for code in product_codes(record):
+            if code not in codes:
+                codes.append(code)
+    return sorted(codes, key=lambda code: PRODUCT_CODE_ORDER.index(code) if code in PRODUCT_CODE_ORDER else 99)
+
+
+def aggregate_feature(records: list[dict], getter) -> str:
+    """按硬件聚合特性状态：全部出现硬件支持写“支持”，部分支持仅列支持硬件。"""
+    codes = ordered_codes(records)
+    if not codes:
+        return EMPTY
+    per_code: dict[str, list[str]] = {code: [] for code in codes}
+    for record in records:
+        value = getter(record)
+        for code in product_codes(record):
+            per_code[code].append(value)
+    status_by_code = {code: aggregate_status(values) for code, values in per_code.items()}
+    supported = [code for code in codes if status_by_code[code] == "支持"]
+    if not supported:
+        return aggregate_status([value for values in per_code.values() for value in values])
+    if len(supported) == len(codes):
+        return "支持"
+    return "仅" + join_cn([HARDWARE_NAME.get(code, code) for code in supported]) + "支持"
+
+
+def parallel_dims_for_features(features: dict[str, object]) -> str:
     supported: list[str] = []
     has_unverified = False
     has_unsupported = False
-    for record in records:
-        features = record["features"]
-        for name, key, simple_key in PARALLEL_DIMS:
-            value = normalize_status(str(features.get(key, "")))
-            if not value and simple_key:
-                value = normalize_status(str(features.get(simple_key, "")))
-            if value == "✅" and name not in supported:
-                supported.append(name)
-            elif value == "🟡":
-                has_unverified = True
-            elif value == "❌":
-                has_unsupported = True
+    for name, key, simple_key in PARALLEL_DIMS:
+        value = normalize_status(str(features.get(key, "")))
+        if not value and simple_key:
+            value = normalize_status(str(features.get(simple_key, "")))
+        if value == "✅" and name not in supported:
+            supported.append(name)
+        elif value == "🟡":
+            has_unverified = True
+        elif value == "❌":
+            has_unsupported = True
     if supported:
         ordered = [name for name, _, _ in PARALLEL_DIMS if name in supported]
         return "、".join(ordered)
@@ -729,6 +769,54 @@ def parallel_dims(records: list[dict]) -> str:
     if has_unsupported:
         return "不支持"
     return EMPTY
+
+
+def resolve_parallel(values: list[str]) -> str:
+    dims: list[str] = []
+    for value in values:
+        if value and value not in ("未验证", "不支持", "实验性"):
+            for dim in value.split("、"):
+                if dim and dim not in dims:
+                    dims.append(dim)
+    if dims:
+        ordered = [name for name, _, _ in PARALLEL_DIMS if name in dims]
+        return "、".join(ordered)
+    if "未验证" in values:
+        return "未验证"
+    if "不支持" in values:
+        return "不支持"
+    if "实验性" in values:
+        return "实验性"
+    return EMPTY
+
+
+def parallel_dims(records: list[dict]) -> str:
+    """按硬件聚合数据并行：全部硬件并行维度一致写维度，否则按硬件分行（仅列支持硬件）。"""
+    codes = ordered_codes(records)
+    if not codes:
+        return EMPTY
+    per_code: dict[str, list[str]] = {code: [] for code in codes}
+    for record in records:
+        value = parallel_dims_for_features(record["features"])
+        for code in product_codes(record):
+            per_code[code].append(value)
+    resolved = {code: resolve_parallel(values) for code, values in per_code.items()}
+    with_dims = {
+        code: value
+        for code, value in resolved.items()
+        if value and value not in ("未验证", "不支持", "实验性")
+    }
+    if not with_dims:
+        if any(value == "未验证" for value in resolved.values()):
+            return "未验证"
+        if any(value == "不支持" for value in resolved.values()):
+            return "不支持"
+        if any(value == "实验性" for value in resolved.values()):
+            return "实验性"
+        return EMPTY
+    if len(with_dims) == len(codes) and len(set(with_dims.values())) == 1:
+        return next(iter(with_dims.values()))
+    return "\n".join(f"{HARDWARE_NAME.get(code, code)}：{with_dims[code]}" for code in codes if code in with_dims)
 
 
 def aggregate_records(records: list[dict], baseline: dict[str, list[dict[str, str]]]) -> list[dict]:
@@ -757,11 +845,11 @@ def aggregate_records(records: list[dict], baseline: dict[str, list[dict[str, st
             EMPTY,
             EMPTY,
             EMPTY,
-            aggregate_status([str(item["features"].get("mtp", "")) for item in items]),
+            aggregate_feature(items, lambda item: str(item["features"].get("mtp", ""))),
             parallel_dims(items),
-            aggregate_status([str(item["features"].get("eplb", "")) for item in items]),
-            aggregate_status([service_status(item["features"]) for item in items]),
-            aggregate_status([long_seq_status(item["features"]) for item in items]),
+            aggregate_feature(items, lambda item: str(item["features"].get("eplb", ""))),
+            aggregate_feature(items, lambda item: service_status(item["features"])),
+            aggregate_feature(items, lambda item: long_seq_status(item["features"])),
             EMPTY,
             product_text,
             EMPTY,
