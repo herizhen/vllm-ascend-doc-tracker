@@ -1,7 +1,5 @@
 # vllm-ascend-doc-tracker
 
-跟踪 vLLM Ascend 文档相关 issue，并维护可复用的 agent skill。
-
 ## 目录结构
 
 ```text
@@ -37,9 +35,3 @@
 在版本发布前，从 `releases/vX.Y.Z` 分支的 `supported_models.md` 生成昇腾社区“模型查询助手”的模型支持列表。
 
 规则、4 个 sheet、13 列和日落判断见 [skills/vllm-ascend-model-support-list/README.md](skills/vllm-ascend-model-support-list/README.md)。
-
-## 维护约定
-
-- 提交使用 `-s` 添加 signoff。
-- 生成物不要手工修改，规则变化后重跑脚本。
-- `automations/docs-issues/reports/` 由 CI 维护；skill 产物默认不提交。
