@@ -18,10 +18,10 @@ description: Build the Ascend model support list from the vLLM Ascend releases/v
 
 1. **唯一来源**：目标版本分支 `releases/vX.Y.Z` 最新提交下的 `docs/source/user_guide/support_matrix/supported_models.md`（旧版本为 `docs/source/user_guide/supported_models.md`，脚本自动回退）。
 2. **不依赖正式 tag**：不等 `vX.Y.Z` 正式发布，也不使用 tag 快照；默认以执行时刻的分支 HEAD 为准。
-3. **禁止替代来源**：main 分支、readthedocs 渲染页、issue、上一版本列表、人工记忆均不得作为字段数据来源；模型 tutorial 仅用于识别泛指型号覆盖的具体规格与日落说明；`release_notes` 仅用于识别官方标注的日落模型；两者都不用于补齐字段（字段仍来自源表与 v0.30.0 基线）。
+3. **禁止替代来源**：main 分支、readthedocs 渲染页、issue、上一版本列表、人工记忆均不得作为字段数据来源；模型 tutorial 仅用于识别泛指型号覆盖的具体规格、日落说明和部署段是否指向 historical version documentation；`release_notes` 仅用于识别官方标注的日落模型；`supported_models` 的 ✅ 是最终收录依据。
 4. **只收录 ✅**：仅保留 `Support` 列等于 ✅（Supported）的行。🔵 Experimental、🟡 Unverified、🔴 Unmaintained、❌ Unsupported 一律不收录，不降级、不推测、不合并。
 5. **全量重生成**：每次以执行时刻的分支 HEAD 重新生成，禁止在上一版本列表上增删修补。上一版本有、本次不是 ✅ 的模型必须消失。
-6. **不改写数据**：模型名照抄源表显示名（仅去掉 Markdown 链接和 `(Experimental)` 后缀），不中文化、不合并型号、不补充源中没有的模型；若源表条目为泛指型号且教程标题括号列出具体规格（如 Qwen3-Dense、Qwen3-VL、Qwen3.5-Dense），按教程列出的具体规格拆分为多行；教程或 `release_notes` 注明自目标版本起日落的型号（如 Qwen3-32B、Qwen3-30B-A3B 自 v0.34.0 日落）不写入；平台口径明确不写入的规格（`Qwen3-0.6B`、`Qwen3-1.7B`、`Qwen3-4B`）不写入。
+6. **不改写数据**：模型名照抄源表显示名（仅去掉 Markdown 链接和 `(Experimental)` 后缀），不中文化、不合并型号、不补充源中没有的模型；若源表条目为泛指型号且教程标题括号列出具体规格（如 Qwen3-Dense、Qwen3-VL、Qwen3.5-Dense），按教程列出的具体规格拆分为多行；落日判断以 `supported_models` 的 ✅ 为最终收录依据：直接 ✅ 模型若 tutorial、`release_notes` 或部署段标注日落，仍写入并打印 `[WARN]` 提示文档不一致；泛指型号拆分出的具体规格若 tutorial 或 `release_notes` 标注日落，则不写入；平台口径明确不写入的规格（`Qwen3-0.6B`、`Qwen3-1.7B`、`Qwen3-4B`）不写入。
 7. **缺失字段回填**：源表没有的字段，从内置 v0.30.0 基线工作簿的同名模型行复制原文；基线也找不到（新增模型或名称无法唯一对应）时置空，不得用默认值、教程或其他页面补齐。空白不等于"不支持"。
 8. **不写性能数据**：产物中不得出现吞吐、时延、加速比、精度数值或推荐配置。
 9. **不修改上游**：不得编辑 vLLM Ascend 仓库中的 `supported_models.md`。
@@ -130,6 +130,7 @@ skill 安装在全局目录时改用 `~/.trae-cn/skills/vllm-ascend-model-suppor
 - [ ] 大语言模型列表、多模态理解模型列表每个模型一行，产品系列为逗号分隔的多值
 - [ ] 泛指型号已按教程拆分为具体规格，教程标注自目标版本起日落的型号未出现（如 v0.34.0 的 `Qwen3-32B`），平台口径不写入的 `Qwen3-0.6B/1.7B/4B` 未出现
 - [ ] `release_notes` 中 `Upcoming model deprecations` 列出的日落模型未出现
+- [ ] 若 `supported_models` 为 ✅ 但 tutorial / `release_notes` / 部署段标注日落，已打印 `[WARN]` 并确认需要修改文档
 - [ ] 已确认 `[MISS]` 列出的空白字段是源表确实没有，而不是解析遗漏
 - [ ] 上一版本存在但本次已降级或删除的模型不再出现
 - [ ] 产物中无任何性能数据、无推荐配置
@@ -158,8 +159,10 @@ skill 安装在全局目录时改用 `~/.trae-cn/skills/vllm-ascend-model-suppor
 ## 边界说明
 
 - 默认来源是 release 分支最新提交，不是 tag。发布后若分支仍有新提交，需重新生成并重新上传。
+- 日落口径不一致时，按 `supported_models` 的 ✅ 写入，并打印 `[WARN]`；不要手工删除该模型。
+- 泛指型号拆分出的具体规格，tutorial 或 `release_notes` 标注日落时仍按日落排除。
 - 池化模型中只有 ✅ 的模型写入嵌入模型支持列表，字段沿用 v0.30.0；🔴 的 Qwen3-Embedding/Reranker 不写入。
 - 泛指型号按教程拆分后，具体规格优先从内置 v0.30.0 基线复制缺失字段；`Qwen3-0.6B/1.7B/4B` 按平台口径不写入，其余基线未覆盖的新增模型或基线中同名多条记录（跨 sheet 重名）保持空白并告警，待人工 review。
-- 内置基线由 v0.30.0 实际上传表（15 个模型）、原基线独有模型以及 v0.30.0 的 Qwen3-8B/14B 合并去重而成，当前覆盖 24 个模型（13 列）；如需覆盖更多历史型号，可继续合并完整 v0.30.0 工作簿。
+- 内置基线由 v0.30.0 实际上传表（15 个模型）、原基线独有模型以及 v0.30.0 的 Qwen3-8B/14B 合并去重而成，当前覆盖 26 个模型（13 列）；如需覆盖更多历史型号，可继续合并完整 v0.30.0 工作簿。
 - `structured_decisions_models.md` 等其他页面不属于本列表来源；社区若要求收录，先修改本 skill 的规则，再扩展脚本。
 - 本 skill 只负责生成与校验，上传动作由执行人完成；上传后把目标版本、来源 ref、commit、条目数、上传时间登记到发布记录。

@@ -372,9 +372,11 @@ def filter_release_sunset(records: list[dict], names: list[str]) -> tuple[list[d
     removed: list[str] = []
     for record in records:
         if name_keys(record["name"])[0] in sunrise:
-            removed.append(record["name"])
-        else:
-            kept.append(record)
+            if record.get("expanded"):
+                removed.append(record["name"])
+                continue
+            record["notes_sunset"] = True
+        kept.append(record)
     return kept, sorted(set(removed))
 
 
@@ -393,6 +395,10 @@ def load_tutorials(links: list[str], source_path: str, ref: str) -> dict[str, di
             "title": title,
             "models": parse_tutorial_models(title),
             "discontinued": parse_discontinued(text),
+            "deployment_sunset": (
+                "historical version document" in text.lower()
+                or not re.search(r"(vllm serve|docker run|python -m vllm|LLM\()", text)
+            ),
         }
     return cache
 
@@ -440,16 +446,20 @@ def expand_by_tutorial(
             for model in kept:
                 item = dict(record)
                 item["name"] = model
+                item["expanded"] = True
                 output.append(item)
         else:
             if record["name"] in EXCLUDED_MODELS:
                 excluded.add(record["name"])
                 continue
+            item = dict(record)
+            item["expanded"] = False
             since = discontinued.get(record["name"])
             if since and version_at_least(version, since):
-                removed.add(record["name"])
-                continue
-            output.append(record)
+                item["tutorial_sunset"] = True
+            if meta.get("deployment_sunset"):
+                item["deploy_sunset"] = True
+            output.append(item)
     return output, expanded, sorted(removed), sorted(excluded)
 
 
@@ -1092,6 +1102,22 @@ def main() -> None:
     records, release_removed = filter_release_sunset(records, release_sunset)
     if release_removed:
         print("[SKIP] 发布说明标注日落，未写入：" + "、".join(release_removed))
+
+    inconsistent: dict[str, dict[str, bool]] = {}
+    for record in records:
+        flags = {
+            "tutorial": bool(record.get("tutorial_sunset")),
+            "release_notes": bool(record.get("notes_sunset")),
+            "deployment": bool(record.get("deploy_sunset")),
+        }
+        if any(flags.values()):
+            inconsistent.setdefault(record["name"], flags)
+    for model_name, flags in sorted(inconsistent.items()):
+        detail = "，".join(f"{key}={'✓' if value else '✗'}" for key, value in flags.items())
+        warn(
+            f"日落口径不一致：{model_name}（supported_models=✅，{detail}），"
+            "已按 supported_models 的 ✅ 写入，请修改 tutorial / release_notes / 部署文档"
+        )
     for record in records:
         record["doc"] = absolutize(record["doc"], source_path, pin)
     records = sort_records(records)
