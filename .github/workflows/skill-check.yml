@@ -1,0 +1,25 @@
+name: Check model support list skill
+
+on:
+  push:
+    paths:
+      - 'skills/vllm-ascend-model-support-list/**'
+      - '.github/workflows/skill-check.yml'
+  pull_request:
+    paths:
+      - 'skills/vllm-ascend-model-support-list/**'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install -r skills/vllm-ascend-model-support-list/requirements.txt
+      - name: Compile
+        run: python -m py_compile skills/vllm-ascend-model-support-list/scripts/gen_model_support_list.py
+      - name: Test
+        run: python -m unittest discover -s skills/vllm-ascend-model-support-list/tests -v

@@ -23,28 +23,31 @@
 vllm-ascend-model-support-list/
 ├── SKILL.md                          # agent 执行说明
 ├── README.md                         # 本文件
+├── requirements.txt                  # Python 依赖
 ├── assets/
 │   └── v0.30.0_baseline.xlsx         # v0.30.0 回填基线
-└── scripts/
-    └── gen_model_support_list.py     # 生成脚本
+├── scripts/
+│   └── gen_model_support_list.py     # 生成脚本
+└── tests/
+    └── test_sunset.py                # 日落解析回归测试
 ```
 
 ## 依赖
 
-- Python 3.8+
+- Python 3.9+
 - `openpyxl`
 - 可访问 GitHub；触发 API 限流时设置 `GITHUB_TOKEN`
 
 ```powershell
-python -m pip install openpyxl
+python -m pip install -r requirements.txt
 ```
 
 ## 使用方法
 
-在工作区根目录执行：
+在仓库根目录执行：
 
 ```powershell
-python .trae/skills/vllm-ascend-model-support-list/scripts/gen_model_support_list.py --version v0.34.0
+python skills/vllm-ascend-model-support-list/scripts/gen_model_support_list.py --version v0.34.0
 ```
 
 | 参数 | 说明 |
@@ -92,7 +95,7 @@ model-support-list/v0.34.0/
 
 ## 维护
 
-- **扩展回填范围**：可将完整 v0.30.0 工作簿按模型名称去重合并进 `assets/v0.30.0_baseline.xlsx`（当前已合并 24 个模型，含 v0.30.0 的 Qwen3-8B/14B）；脚本按“模型名称”自动匹配，同名多条会留空并告警。
+- **扩展回填范围**：可将完整 v0.30.0 工作簿按模型名称去重合并进 `assets/v0.30.0_baseline.xlsx`（当前已合并 26 个模型，含 v0.30.0 的 Qwen3-8B/14B）；脚本按“模型名称”自动匹配，同名多条会留空并告警。
 - **基线匹配**：忽略参数量后缀，`GLM5.1-744B` 与 `GLM-5.1` 视为同一模型；去掉后缀后重名多条时留空并告警。
 - **日落模型**：交叉校验 tutorial discontinued、`release_notes` 和 supported_models；部署段按模型指向 historical version documentation 时作为补充信号。supported_models=✅ 时仍写入并 `[WARN]` 提示不一致；泛指型号拆分出的日落规格仍排除。
 - **新增厂商**：在 `scripts/gen_model_support_list.py` 的 `VENDOR_PREFIXES` 中补充前缀。
