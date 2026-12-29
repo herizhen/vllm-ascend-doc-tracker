@@ -93,6 +93,7 @@ model-support-list/v0.34.0/
 ## 维护
 
 - **扩展回填范围**：可将完整 v0.30.0 工作簿按模型名称去重合并进 `assets/v0.30.0_baseline.xlsx`（当前已合并 24 个模型，含 v0.30.0 的 Qwen3-8B/14B）；脚本按“模型名称”自动匹配，同名多条会留空并告警。
+- **基线匹配**：忽略参数量后缀，`GLM5.1-744B` 与 `GLM-5.1` 视为同一模型；去掉后缀后重名多条时留空并告警。
 - **新增厂商**：在 `scripts/gen_model_support_list.py` 的 `VENDOR_PREFIXES` 中补充前缀。
 - **新增硬件页签**：补充 `PRODUCT_SERIES`、`PRODUCT_SERIES_NAME` 映射。
 - **上游表结构变化**：脚本会直接失败并提示缺失的列，不要绕过校验。

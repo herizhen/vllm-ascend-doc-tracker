@@ -669,10 +669,11 @@ def candidate_keys(name: str) -> list[str]:
     return [re.sub(r"[^a-z0-9]", "", candidate.lower()) for candidate in candidates]
 
 
-def load_baseline_workbook(path: Path) -> dict[str, list[dict[str, str]]]:
-    """读取历史版本工作簿，按模型名保存整行字段列表，用于缺失字段回填与重名检测。"""
+def load_baseline_workbook(path: Path) -> tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]]:
+    """读取历史版本工作簿，返回按模型名分组的行以及参数后缀别名索引。"""
     workbook = load_workbook(path, data_only=True)
     rows: dict[str, list[dict[str, str]]] = {}
+    aliases: dict[str, set[str]] = {}
     for worksheet in workbook.worksheets:
         data = list(worksheet.iter_rows(values_only=True))
         header_index = None
@@ -693,22 +694,40 @@ def load_baseline_workbook(path: Path) -> dict[str, list[dict[str, str]]]:
                 if field in TEMPLATE_FIELDS and index < len(row):
                     value = row[index]
                     record[field] = str(value).strip() if value is not None else ""
-            rows.setdefault(name_keys(str(row[name_index]))[0], []).append(record)
-    return rows
+            model_name = str(row[name_index])
+            key = name_keys(model_name)[0]
+            rows.setdefault(key, []).append(record)
+            for alias in candidate_keys(model_name):
+                aliases.setdefault(alias, set()).add(key)
+    return rows, aliases
 
 
-def lookup_baseline(name: str, baseline: dict[str, list[dict[str, str]]]) -> dict[str, str]:
+def lookup_baseline(
+    name: str, baseline: tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]]
+) -> dict[str, str]:
+    rows, aliases = baseline
     for key in candidate_keys(name):
-        hits = baseline.get(key)
-        if not hits:
+        keys = aliases.get(key)
+        if not keys:
             continue
+        if len(keys) > 1:
+            detail = "、".join(
+                f"{hit.get('模型名称', '')}（{hit.get('__sheet__', '未知 sheet')}）"
+                for only in keys
+                for hit in rows.get(only, [])
+            )
+            warn(f"基线名称 {name} 无法唯一匹配（{detail}），相关字段已留空，待人工确认")
+            return {}
+        only = next(iter(keys))
+        hits = rows.get(only, [])
         if len(hits) > 1:
             detail = "、".join(
                 f"{hit.get('模型名称', '')}（{hit.get('__sheet__', '未知 sheet')}）" for hit in hits
             )
             warn(f"基线名称 {name} 无法唯一匹配（{detail}），相关字段已留空，待人工确认")
             return {}
-        return hits[0]
+        if hits:
+            return hits[0]
     return {}
 
 
@@ -820,7 +839,9 @@ def parallel_dims(records: list[dict]) -> str:
     return "\n".join(f"{HARDWARE_NAME.get(code, code)}：{with_dims[code]}" for code in codes if code in with_dims)
 
 
-def aggregate_records(records: list[dict], baseline: dict[str, list[dict[str, str]]]) -> list[dict]:
+def aggregate_records(
+    records: list[dict], baseline: tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]]
+) -> list[dict]:
     groups: dict[tuple[str, str], list[dict]] = {}
     for record in records:
         sheet = SHEET_BY_TYPE.get(record["type"])
@@ -1004,11 +1025,11 @@ def main() -> None:
     records = sort_records(records)
     validate(records)
 
-    baseline: dict[str, list[dict[str, str]]] = {}
+    baseline: tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]] = ({}, {})
     baseline_path = Path(args.baseline_workbook) if args.baseline_workbook else None
     if baseline_path and baseline_path.exists():
         baseline = load_baseline_workbook(baseline_path)
-        print(f"[BASE] 已加载基线 {baseline_path}，覆盖 {len(baseline)} 个模型")
+        print(f"[BASE] 已加载基线 {baseline_path}，覆盖 {len(baseline[0])} 个模型")
     else:
         warn(f"未找到基线工作簿 {baseline_path}，缺失字段将留空")
 
