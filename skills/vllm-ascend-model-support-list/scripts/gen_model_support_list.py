@@ -416,7 +416,7 @@ def extract_weight_links(text: str, models: list[str]) -> dict[str, list[str]]:
                 continue
             version = weight_version_from_url(url)
             label_text = f"{source}（{version}）" if version else source
-            item = f"{label_text}：`{url}`"
+            item = f"{label_text}：{url}"
             if item not in items:
                 items.append(item)
         if not items:
@@ -1084,6 +1084,30 @@ def parallel_dims(records: list[dict]) -> str:
     return "\n".join(f"{HARDWARE_NAME.get(code, code)}：{with_dims[code]}" for code in codes if code in with_dims)
 
 
+def has_modelscope(text: str) -> bool:
+    return "modelscope" in (text or "").lower()
+
+
+def merge_weight_links(name: str, baseline_links: str, tutorial_links: list[str]) -> str:
+    """基线含 ModelScope 时沿用基线；否则用教程中匹配该模型的链接；统一去掉反引号。"""
+    baseline = (baseline_links or "").replace("`", "").strip()
+    candidates = [link.replace("`", "").strip() for link in tutorial_links if link.strip()]
+    if baseline and has_modelscope(baseline):
+        return baseline
+    if baseline:
+        matched = [link for link in candidates if name.lower() in link.lower()]
+        if any(has_modelscope(link) for link in matched):
+            return "\n".join(matched)
+        return baseline
+    return "\n".join(candidates)
+
+
+def validate_modelscope(rows: list[dict]) -> None:
+    missing = [row["name"] for row in rows if not has_modelscope(str(row["cells"][12]))]
+    if missing:
+        fail("模型权重链接缺少 ModelScope 链接：" + "、".join(missing))
+
+
 BASELINE_DERIVED_COLUMNS = {
     TEMPLATE_FIELDS.index("系列"),
     TEMPLATE_FIELDS.index("多卡能力"),
@@ -1185,8 +1209,7 @@ def aggregate_records(
             for link in item.get("weight_links") or []:
                 if link not in weight_links:
                     weight_links.append(link)
-        if cells[12] == EMPTY and weight_links:
-            cells[12] = "\n".join(weight_links)
+        cells[12] = merge_weight_links(name, str(cells[12]), weight_links)
         alert_columns: set[int] = set()
         if name in alerts:
             alert_columns |= set(range(len(TEMPLATE_FIELDS)))
@@ -1463,6 +1486,7 @@ def main() -> None:
         warn(f"未找到基线工作簿 {baseline_path}，缺失字段将留空")
 
     rows = aggregate_records(records, baseline, set(inconsistent))
+    validate_modelscope(rows)
     if args.previous:
         previous_path = Path(args.previous)
         if not previous_path.exists():

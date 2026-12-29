@@ -211,13 +211,13 @@ class TutorialWeightLinkTest(unittest.TestCase):
 
         self.assertEqual(
             links["Qwen3-VL-8B"],
-            ["modelscope：`https://modelscope.cn/models/Qwen/Qwen3-VL-8B-Instruct`"],
+            ["modelscope：https://modelscope.cn/models/Qwen/Qwen3-VL-8B-Instruct"],
         )
         self.assertEqual(
             links["Qwen3-VL-32B"],
             [
-                "modelscope：`https://modelscope.cn/models/Qwen/Qwen3-VL-32B-Instruct`",
-                "huggingface：`https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct`",
+                "modelscope：https://modelscope.cn/models/Qwen/Qwen3-VL-32B-Instruct",
+                "huggingface：https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct",
             ],
         )
         self.assertNotIn("draft", str(links).lower())
@@ -248,13 +248,44 @@ class TutorialWeightLinkTest(unittest.TestCase):
         self.assertEqual(
             links[""],
             [
-                "modelscope（w4a8）：`https://www.modelscope.cn/models/Eco-Tech/Kimi-K3.1-Pro-w4a8`",
-                "modelscope（w4a8-mxfp）：`https://www.modelscope.cn/models/Eco-Tech/Kimi-K3.1-Pro-w4a8-mxfp`",
+                "modelscope（w4a8）：https://www.modelscope.cn/models/Eco-Tech/Kimi-K3.1-Pro-w4a8",
+                "modelscope（w4a8-mxfp）：https://www.modelscope.cn/models/Eco-Tech/Kimi-K3.1-Pro-w4a8-mxfp",
             ],
         )
 
     def test_extract_weight_links_without_section(self):
         self.assertEqual(module.extract_weight_links("# Model\n\nNo weights here.", []), {})
+
+    def test_merge_weight_links_requires_modelscope(self):
+        self.assertTrue(module.has_modelscope("ModelScope：https://example.com"))
+        self.assertFalse(module.has_modelscope("huggingface：https://example.com"))
+        self.assertEqual(
+            module.merge_weight_links(
+                "Qwen3-8B",
+                "modelscope：https://example.com/Qwen3-8B",
+                ["huggingface：https://example.com/Qwen3-8B"],
+            ),
+            "modelscope：https://example.com/Qwen3-8B",
+        )
+        self.assertEqual(
+            module.merge_weight_links(
+                "GLM-5.2",
+                "modelers：https://example.com/GLM-5.2",
+                [
+                    "modelscope：https://example.com/GLM-5.2-w8a8",
+                    "modelscope：https://example.com/GLM-5.3-w8a8",
+                ],
+            ),
+            "modelscope：https://example.com/GLM-5.2-w8a8",
+        )
+        self.assertEqual(
+            module.merge_weight_links(
+                "Step-5-Preview",
+                "",
+                ["modelscope（w8a8）：https://example.com/Step-5-Preview-w8a8"],
+            ),
+            "modelscope（w8a8）：https://example.com/Step-5-Preview-w8a8",
+        )
 
 
 class TutorialReconcileTest(unittest.TestCase):
