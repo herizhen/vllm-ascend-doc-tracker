@@ -10,10 +10,10 @@
     - 输出 CSV（增量数据源）、XLSX（Excel 查看+标红）、MD（仓库内阅读）。
 
 .EXAMPLE
-    .\docs-issues\vllm-ascend-docs-issues.ps1 -Token ghp_xxx
+    .\automations\docs-issues\collect.ps1 -Token ghp_xxx
 
 .EXAMPLE
-    .\docs-issues\vllm-ascend-docs-issues.ps1 -RefreshAll
+    .\automations\docs-issues\collect.ps1 -RefreshAll
 
 .NOTES
     Excel 输出依赖 ImportExcel 模块：Install-Module ImportExcel -Scope CurrentUser
@@ -24,7 +24,7 @@ param(
     [string]$Repo = 'vllm-project/vllm-ascend',
     [string]$Label = 'documentation',
     [string]$Token = $env:GITHUB_TOKEN,
-    [string]$OutputDir = $PSScriptRoot,
+    [string]$OutputDir = '',
     [int]$DelayMs = 100,
     [switch]$RefreshAll,
     [switch]$SkipTlsCheck
@@ -32,13 +32,17 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+if (-not $OutputDir) {
+    $OutputDir = Join-Path $PSScriptRoot 'reports'
+}
+
 if (-not $Token) {
     throw '未提供 GitHub token。请设置 GITHUB_TOKEN 环境变量或使用 -Token 参数。'
 }
 
-$CsvPath = Join-Path $OutputDir 'vllm-ascend-docs-issues.csv'
-$XlsxPath = Join-Path $OutputDir 'vllm-ascend-docs-issues.xlsx'
-$MdPath = Join-Path $OutputDir 'vllm-ascend-docs-issues.md'
+$CsvPath = Join-Path $OutputDir 'issues.csv'
+$XlsxPath = Join-Path $OutputDir 'issues.xlsx'
+$MdPath = Join-Path $OutputDir 'issues.md'
 $CacheRoot = Join-Path $OutputDir '.cache'
 New-Item -ItemType Directory -Force -Path $CacheRoot | Out-Null
 
