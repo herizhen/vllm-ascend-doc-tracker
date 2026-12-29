@@ -10,7 +10,7 @@
 ## 规则摘要
 
 - **唯一来源**：`releases/vX.Y.Z` 分支最新提交下的 `docs/source/user_guide/support_matrix/supported_models.md`；不固定 tag，不使用 main。
-- **教程辅助**：仅用于读取泛指型号覆盖的具体规格与日落说明（如 `Qwen3-Dense` 仅保留 `Qwen3-8B/14B`，排除自 v0.34.0 日落的 `Qwen3-32B` 及平台不写入的 `Qwen3-0.6B/1.7B/4B`；`Qwen3-VL` → `Qwen3-VL-8B/32B`；`Qwen3.5-Dense` → `Qwen3.5-2B/4B/9B`），不用于补齐字段。
+- **教程与 release_notes 辅助**：教程用于读取泛指型号的具体规格和日落说明；`release_notes` 的 `Upcoming model deprecations` 用于识别官方日落清单。两者都不用于补齐字段。
 - **只收录 ✅**：`Support` 列为 🔵 / 🟡 / 🔴 / ❌ 的模型一律排除。
 - **固定 4 个 sheet**：大语言模型列表、嵌入模型支持列表、多模态理解模型列表、多模态生成模型列表；多模态生成保持空表，嵌入表写入 Pooling Models 的 ✅ 模型。
 - **固定 13 列**，一行一个模型，产品系列为逗号分隔的多值。
@@ -94,6 +94,7 @@ model-support-list/v0.34.0/
 
 - **扩展回填范围**：可将完整 v0.30.0 工作簿按模型名称去重合并进 `assets/v0.30.0_baseline.xlsx`（当前已合并 24 个模型，含 v0.30.0 的 Qwen3-8B/14B）；脚本按“模型名称”自动匹配，同名多条会留空并告警。
 - **基线匹配**：忽略参数量后缀，`GLM5.1-744B` 与 `GLM-5.1` 视为同一模型；去掉后缀后重名多条时留空并告警。
+- **日落模型**：同时解析模型 tutorial 与 `docs/source/user_guide/release_notes.md`；`release_notes` 读取目标版本的 `Upcoming model deprecations` 列表，命中后不写入并打印 `[SKIP]`。
 - **新增厂商**：在 `scripts/gen_model_support_list.py` 的 `VENDOR_PREFIXES` 中补充前缀。
 - **新增硬件页签**：补充 `PRODUCT_SERIES`、`PRODUCT_SERIES_NAME` 映射。
 - **上游表结构变化**：脚本会直接失败并提示缺失的列，不要绕过校验。

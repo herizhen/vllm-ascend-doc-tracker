@@ -18,10 +18,10 @@ description: Build the Ascend model support list from the vLLM Ascend releases/v
 
 1. **唯一来源**：目标版本分支 `releases/vX.Y.Z` 最新提交下的 `docs/source/user_guide/support_matrix/supported_models.md`（旧版本为 `docs/source/user_guide/supported_models.md`，脚本自动回退）。
 2. **不依赖正式 tag**：不等 `vX.Y.Z` 正式发布，也不使用 tag 快照；默认以执行时刻的分支 HEAD 为准。
-3. **禁止替代来源**：main 分支、readthedocs 渲染页、release notes、issue、上一版本列表、人工记忆均不得作为字段数据来源；模型 tutorial 仅用于识别泛指型号覆盖的具体规格与日落说明，不用于补齐字段（字段仍来自源表与 v0.30.0 基线）。
+3. **禁止替代来源**：main 分支、readthedocs 渲染页、issue、上一版本列表、人工记忆均不得作为字段数据来源；模型 tutorial 仅用于识别泛指型号覆盖的具体规格与日落说明；`release_notes` 仅用于识别官方标注的日落模型；两者都不用于补齐字段（字段仍来自源表与 v0.30.0 基线）。
 4. **只收录 ✅**：仅保留 `Support` 列等于 ✅（Supported）的行。🔵 Experimental、🟡 Unverified、🔴 Unmaintained、❌ Unsupported 一律不收录，不降级、不推测、不合并。
 5. **全量重生成**：每次以执行时刻的分支 HEAD 重新生成，禁止在上一版本列表上增删修补。上一版本有、本次不是 ✅ 的模型必须消失。
-6. **不改写数据**：模型名照抄源表显示名（仅去掉 Markdown 链接和 `(Experimental)` 后缀），不中文化、不合并型号、不补充源中没有的模型；若源表条目为泛指型号且教程标题括号列出具体规格（如 Qwen3-Dense、Qwen3-VL、Qwen3.5-Dense），按教程列出的具体规格拆分为多行；教程注明自目标版本起日落的型号（如 Qwen3-32B 自 v0.34.0 日落）不写入；平台口径明确不写入的规格（`Qwen3-0.6B`、`Qwen3-1.7B`、`Qwen3-4B`）不写入。
+6. **不改写数据**：模型名照抄源表显示名（仅去掉 Markdown 链接和 `(Experimental)` 后缀），不中文化、不合并型号、不补充源中没有的模型；若源表条目为泛指型号且教程标题括号列出具体规格（如 Qwen3-Dense、Qwen3-VL、Qwen3.5-Dense），按教程列出的具体规格拆分为多行；教程或 `release_notes` 注明自目标版本起日落的型号（如 Qwen3-32B、Qwen3-30B-A3B 自 v0.34.0 日落）不写入；平台口径明确不写入的规格（`Qwen3-0.6B`、`Qwen3-1.7B`、`Qwen3-4B`）不写入。
 7. **缺失字段回填**：源表没有的字段，从内置 v0.30.0 基线工作簿的同名模型行复制原文；基线也找不到（新增模型或名称无法唯一对应）时置空，不得用默认值、教程或其他页面补齐。空白不等于"不支持"。
 8. **不写性能数据**：产物中不得出现吞吐、时延、加速比、精度数值或推荐配置。
 9. **不修改上游**：不得编辑 vLLM Ascend 仓库中的 `supported_models.md`。
@@ -60,7 +60,7 @@ skill 安装在全局目录时改用 `~/.trae-cn/skills/vllm-ascend-model-suppor
 | `--commit` | 手工指定 commit，仅用于离线校验 |
 | `--baseline-workbook` | 历史版本表格，默认使用 skill 内置的 `assets/v0.30.0_baseline.xlsx`；可替换为完整 v0.30.0 工作簿 |
 
-脚本会完成：解析分支 HEAD、按该 commit 固定下载源文件并复核 HEAD 未变化、下载 ✅ 模型对应教程并拆分泛指型号/排除已日落型号、加载基线回填缺失字段（同名多条记录时留空并 `[WARN]`）、按硬件页签解析表格、过滤 ✅、校验产物无性能类词汇后生成 4-sheet 工作簿与 Markdown、执行强校验。GitHub API 触发限流时设置 `GITHUB_TOKEN` 后重试。
+脚本会完成：解析分支 HEAD、按该 commit 固定下载源文件并复核 HEAD 未变化、下载 ✅ 模型对应教程并拆分泛指型号/排除已日落型号、下载 `release_notes` 并过滤官方日落清单、加载基线回填缺失字段（同名多条记录时留空并 `[WARN]`）、按硬件页签解析表格、过滤 ✅、校验产物无性能类词汇后生成 4-sheet 工作簿与 Markdown、执行强校验。GitHub API 触发限流时设置 `GITHUB_TOKEN` 后重试。
 
 ### 第 3 步：核对输出
 
@@ -129,6 +129,7 @@ skill 安装在全局目录时改用 `~/.trae-cn/skills/vllm-ascend-model-suppor
 - [ ] 生成之后分支 HEAD 未变化；若已变化，重跑脚本并重新审核
 - [ ] 大语言模型列表、多模态理解模型列表每个模型一行，产品系列为逗号分隔的多值
 - [ ] 泛指型号已按教程拆分为具体规格，教程标注自目标版本起日落的型号未出现（如 v0.34.0 的 `Qwen3-32B`），平台口径不写入的 `Qwen3-0.6B/1.7B/4B` 未出现
+- [ ] `release_notes` 中 `Upcoming model deprecations` 列出的日落模型未出现
 - [ ] 已确认 `[MISS]` 列出的空白字段是源表确实没有，而不是解析遗漏
 - [ ] 上一版本存在但本次已降级或删除的模型不再出现
 - [ ] 产物中无任何性能数据、无推荐配置
@@ -145,6 +146,7 @@ skill 安装在全局目录时改用 `~/.trae-cn/skills/vllm-ascend-model-suppor
 | 出现新增硬件页签 | 脚本按页签原名输出并告警，确认产品系列命名后补充 `PRODUCT_SERIES` 映射 |
 | ✅ 行缺 tutorials 链接 | 停止，向上游仓库反馈补齐文档 |
 | 教程下载失败 | 停止，确认教程路径或网络后重跑 |
+| `release_notes` 下载失败 | 停止，确认 `docs/source/user_guide/release_notes.md` 路径；不得跳过日落过滤 |
 | 教程标题括号列出多个规格 | 脚本按具体规格拆行并打印 `[EXPAND]`；教程日落说明中的型号自动排除并打印 `[SKIP]` |
 | Support 取值无法识别 | 停止，确认是否新增状态后再适配 |
 | 生成期间分支 HEAD 变化 | 脚本会失败退出，重新运行脚本并重新审核 |

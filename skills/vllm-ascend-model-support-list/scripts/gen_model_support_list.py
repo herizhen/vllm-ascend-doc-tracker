@@ -44,6 +44,7 @@ SOURCE_PATHS = [
     "docs/source/user_guide/support_matrix/supported_models.md",
     "docs/source/user_guide/supported_models.md",
 ]
+RELEASE_NOTES_PATH = "docs/source/user_guide/release_notes.md"
 
 SUPPORTED = "✅"
 LEGEND = {"✅", "🔵", "🟡", "🔴", "❌"}
@@ -311,6 +312,70 @@ def parse_discontinued(text: str) -> dict[str, str]:
     for match in pattern.finditer(text):
         result[match.group(1)] = match.group(2)
     return result
+
+
+def load_release_notes(ref: str) -> str:
+    """下载目标版本的 release_notes，用于识别官方标注的日落模型。"""
+    quoted = urllib.parse.quote(ref, safe="/")
+    url = f"{RAW}/{quoted}/{RELEASE_NOTES_PATH}"
+    try:
+        return http_get(url).decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            warn(f"未找到 {RELEASE_NOTES_PATH}，跳过发布说明日落检查")
+            return ""
+        fail(f"下载 {url} 失败：{describe_http_error(exc)}")
+    return ""
+
+
+def parse_release_deprecations(text: str, version: str) -> list[str]:
+    """解析 release_notes 中目标版本的 `Upcoming model deprecations` 列表。"""
+    target = version if version.startswith("v") else f"v{version}"
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line.startswith("## ") and target in line:
+            start = index
+            break
+    if start is None:
+        return []
+
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        if lines[index].startswith("## "):
+            end = index
+            break
+
+    section = lines[start:end]
+    for index, line in enumerate(section):
+        if "upcoming model deprecations" not in line.lower():
+            continue
+        base_indent = len(line) - len(line.lstrip())
+        models: list[str] = []
+        for follow in section[index + 1:]:
+            if not follow.strip():
+                continue
+            indent = len(follow) - len(follow.lstrip())
+            if indent <= base_indent:
+                break
+            match = re.match(r"^\s*-\s+([A-Za-z0-9][A-Za-z0-9._/\-]*)\s*$", follow)
+            if not match:
+                break
+            models.append(match.group(1))
+        return models
+    return []
+
+
+def filter_release_sunset(records: list[dict], names: list[str]) -> tuple[list[dict], list[str]]:
+    sunrise = {name_keys(name)[0] for name in names}
+    kept: list[dict] = []
+    removed: list[str] = []
+    for record in records:
+        if name_keys(record["name"])[0] in sunrise:
+            removed.append(record["name"])
+        else:
+            kept.append(record)
+    return kept, sorted(set(removed))
 
 
 def load_tutorials(links: list[str], source_path: str, ref: str) -> dict[str, dict[str, object]]:
@@ -1020,6 +1085,13 @@ def main() -> None:
         print("[SKIP] 教程标注已日落，未写入：" + "、".join(tutorial_removed))
     if platform_excluded:
         print("[SKIP] 平台口径不写入：" + "、".join(platform_excluded))
+    notes_text = load_release_notes(pin)
+    release_sunset = parse_release_deprecations(notes_text, version)
+    if release_sunset:
+        print(f"[NOTES] release_notes 标注 {version} 日落模型 {len(release_sunset)} 个")
+    records, release_removed = filter_release_sunset(records, release_sunset)
+    if release_removed:
+        print("[SKIP] 发布说明标注日落，未写入：" + "、".join(release_removed))
     for record in records:
         record["doc"] = absolutize(record["doc"], source_path, pin)
     records = sort_records(records)
