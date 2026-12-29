@@ -81,6 +81,7 @@ SHEET_MULTIMODAL_GENERATION = "多模态生成模型列表"
 SHEET_ORDER = [SHEET_LLM, SHEET_EMBEDDING, SHEET_MULTIMODAL_UNDERSTANDING, SHEET_MULTIMODAL_GENERATION]
 SHEET_BY_TYPE = {
     "文本生成模型": SHEET_LLM,
+    "池化模型": SHEET_EMBEDDING,
     "多模态模型": SHEET_MULTIMODAL_UNDERSTANDING,
 }
 COLUMN_WIDTHS = [30, 22, 18, 12, 20, 10, 12, 12, 12, 12, 26, 24, 34]
@@ -855,7 +856,9 @@ def aggregate_records(records: list[dict], baseline: dict[str, list[dict[str, st
             EMPTY,
         ]
         for index, field in enumerate(TEMPLATE_FIELDS):
-            if index >= 2 and cells[index] == EMPTY and fallback.get(field):
+            if index < 2 or not fallback.get(field):
+                continue
+            if cells[index] == EMPTY or sheet == SHEET_EMBEDDING:
                 value = fallback[field]
                 if field == "模型权重链接":
                     value = value.replace("`", "")
@@ -1010,7 +1013,6 @@ def main() -> None:
         warn(f"未找到基线工作簿 {baseline_path}，缺失字段将留空")
 
     rows = aggregate_records(records, baseline)
-    skipped = sorted({record["name"] for record in records if record["type"] not in SHEET_BY_TYPE})
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     source_url = f"https://github.com/{REPO}/blob/{pin}/{source_path}"
 
@@ -1032,8 +1034,6 @@ def main() -> None:
     for sheet in SHEET_ORDER:
         count = sum(1 for row in rows if row["sheet"] == sheet)
         print(f"  - {sheet}: {count}")
-    if skipped:
-        print("[SKIP] 按模板要求嵌入模型支持列表保持空表，未写入池化模型：" + "、".join(skipped))
 
     missing = []
     for index, field in enumerate(TEMPLATE_FIELDS):
