@@ -302,6 +302,137 @@ def parse_tutorial_models(title: str) -> list[str]:
     return models
 
 
+WEIGHT_SOURCE_PATTERNS = (
+    (re.compile(r"^model\s*scope$", re.IGNORECASE), "modelscope"),
+    (re.compile(r"^hugging\s*face$", re.IGNORECASE), "huggingface"),
+    (re.compile(r"^modelers?$", re.IGNORECASE), "modelers"),
+)
+
+
+def weight_section(text: str) -> str:
+    """截取教程中的 Model Weight(s) 章节，用于提取权重链接。"""
+    lines = text.splitlines()
+    start = None
+    level = 0
+    for index, line in enumerate(lines):
+        if not line.startswith("#"):
+            continue
+        if "model weight" in line.lstrip("#").strip().lower():
+            start = index + 1
+            level = len(line) - len(line.lstrip("#"))
+            break
+    if start is None:
+        return ""
+    end = len(lines)
+    for index in range(start, len(lines)):
+        line = lines[index]
+        if not line.startswith("#"):
+            continue
+        if len(line) - len(line.lstrip("#")) <= level:
+            end = index
+            break
+    return "\n".join(lines[start:end])
+
+
+QUANT_W_PATTERN = re.compile(r"W(\d+)A(\d+)(SC|C8)?(?![0-9A-Za-z])", re.IGNORECASE)
+QUANT_MXFP_PATTERN = re.compile(r"MXFP(\d+)(?![0-9A-Za-z])", re.IGNORECASE)
+QUANT_ORDER = ["W8A8", "W4A8", "W4A4", "W8A8C8", "MXFP8", "MXFP4", "稀疏量化"]
+
+HARDWARE_MARKERS = (
+    (re.compile(r"800I\s*A2|Atlas\s*A2\b|\bA2\s+(?:inference|series)", re.IGNORECASE), "A2"),
+    (re.compile(r"800I\s*A3|Atlas\s*A3\b|\bA3\s+(?:inference|series)", re.IGNORECASE), "A3"),
+    (re.compile(r"950DT", re.IGNORECASE), "950DT"),
+    (re.compile(r"300I\s*Duo", re.IGNORECASE), "300I Duo"),
+)
+
+
+def quant_formats(text: str) -> set[str]:
+    """提取量化格式标识，W8A8SC 与“稀疏量化”视为同一种。"""
+    formats: set[str] = set()
+    for match in QUANT_W_PATTERN.finditer(text):
+        tail = (match.group(3) or "").upper()
+        if tail == "SC":
+            formats.add("稀疏量化")
+        else:
+            formats.add(f"W{match.group(1)}A{match.group(2)}{tail}")
+    for match in QUANT_MXFP_PATTERN.finditer(text):
+        formats.add(f"MXFP{match.group(1)}")
+    if "稀疏量化" in text:
+        formats.add("稀疏量化")
+    return formats
+
+
+def format_quant(formats: set[str]) -> str:
+    ordered = [item for item in QUANT_ORDER if item in formats]
+    ordered += sorted(formats - set(QUANT_ORDER))
+    return "\n".join(f"{item}：支持" if item == "稀疏量化" else f"{item}量化：支持" for item in ordered)
+
+
+def hardware_set(text: str) -> set[str]:
+    return {name for pattern, name in HARDWARE_MARKERS if pattern.search(text)}
+
+
+def extract_tutorial_quantization(text: str, models: list[str]) -> dict[str, set[str]]:
+    """从 Model Weight 表格行提取量化格式，按行内出现的具体型号归属。"""
+    result: dict[str, set[str]] = {}
+    rows = [line for line in weight_section(text).splitlines() if line.strip().startswith("|")]
+    for line in rows:
+        if "draft" in line.lower():
+            continue
+        formats = quant_formats(line)
+        if not formats:
+            continue
+        owner = ""
+        best = -1
+        for model in models:
+            if len(model) > best and model.lower() in line.lower():
+                owner, best = model, len(model)
+        result.setdefault(owner, set()).update(formats)
+    return result
+
+
+def weight_version_from_url(url: str) -> str:
+    """从下载链接末段识别权重版本后缀，如 w4a8、w8a8-mtp、w4a8c8-mxfp4。"""
+    tail = url.rstrip("/").rsplit("/", 1)[-1]
+    match = re.search(r"(w\d+a\d+(?:sc|c8)?(?:-[a-z0-9]+)*)$", tail, re.IGNORECASE)
+    return match.group(1).lower() if match else ""
+
+
+def extract_weight_links(text: str, models: list[str]) -> dict[str, list[str]]:
+    """从 Model Weight 章节提取权重链接，按行内出现的具体型号归属，跳过草稿（draft）权重。"""
+    links: dict[str, list[str]] = {}
+    for line in weight_section(text).splitlines():
+        if "draft" in line.lower():
+            continue
+        items: list[str] = []
+        for label, url in re.findall(r"\[([^\]]+)\]\(([^)\s]+)\)", line):
+            if not url.lower().startswith("http"):
+                continue
+            source = next(
+                (name for pattern, name in WEIGHT_SOURCE_PATTERNS if pattern.match(label.strip())),
+                None,
+            )
+            if not source:
+                continue
+            version = weight_version_from_url(url)
+            label_text = f"{source}（{version}）" if version else source
+            item = f"{label_text}：`{url}`"
+            if item not in items:
+                items.append(item)
+        if not items:
+            continue
+        owner = ""
+        best = -1
+        for model in models:
+            if len(model) > best and model.lower() in line.lower():
+                owner, best = model, len(model)
+        bucket = links.setdefault(owner, [])
+        for item in items:
+            if item not in bucket:
+                bucket.append(item)
+    return links
+
+
 def parse_discontinued(text: str) -> dict[str, str]:
     """解析教程中的日落说明：`<Model> model has been discontinued since vLLM Ascend vX.Y.Z`。"""
     result: dict[str, str] = {}
@@ -405,12 +536,17 @@ def load_tutorials(links: list[str], source_path: str, ref: str) -> dict[str, di
         except urllib.error.HTTPError as exc:
             fail(f"下载模型教程 {path} 失败：{describe_http_error(exc)}")
         title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
+        models = parse_tutorial_models(title)
         cache[link] = {
             "path": path,
             "title": title,
-            "models": parse_tutorial_models(title),
+            "models": models,
             "discontinued": parse_discontinued(text),
             "deployment_sunset_models": parse_deployment_sunset(text),
+            "weight_links": extract_weight_links(text, models),
+            "quantization": extract_tutorial_quantization(text, models),
+            "hardware": hardware_set(text),
+            "weight_hardware": hardware_set(weight_section(text)),
         }
     return cache
 
@@ -756,6 +892,24 @@ def candidate_keys(name: str) -> list[str]:
     return [re.sub(r"[^a-z0-9]", "", candidate.lower()) for candidate in candidates]
 
 
+def suffix_tokens(name: str) -> tuple[str, ...]:
+    """提取模型名尾部的参数量/日期 token，如 744B、30B、A3B、1017。"""
+    tokens = name.strip().split("-")
+    suffixes: list[str] = []
+    while len(tokens) > 1 and (PARAM_TOKEN.fullmatch(tokens[-1]) or re.fullmatch(r"\d{4}", tokens[-1])):
+        suffixes.insert(0, re.sub(r"[^a-z0-9]", "", tokens.pop().lower()))
+    return tuple(suffixes)
+
+
+def params_match(query: str, candidate: str) -> bool:
+    """一方未标注参数量，或首个参数量一致时，才允许视为同一模型。"""
+    left = suffix_tokens(query)
+    right = suffix_tokens(candidate)
+    if not left or not right:
+        return True
+    return left[0] == right[0]
+
+
 def load_baseline_workbook(path: Path) -> tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]]:
     """读取历史版本工作簿，返回按模型名分组的行以及参数后缀别名索引。"""
     workbook = load_workbook(path, data_only=True)
@@ -789,33 +943,37 @@ def load_baseline_workbook(path: Path) -> tuple[dict[str, list[dict[str, str]]],
     return rows, aliases
 
 
-def lookup_baseline(
+def lookup_baseline_status(
     name: str, baseline: tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]]
-) -> dict[str, str]:
+) -> tuple[dict[str, str], str]:
+    """返回 (基线行, 状态)，状态取值：hit、new、conflict、ambiguous。"""
     rows, aliases = baseline
     for key in candidate_keys(name):
         keys = aliases.get(key)
         if not keys:
             continue
-        if len(keys) > 1:
+        candidates = [hit for only in sorted(keys) for hit in rows.get(only, [])]
+        hits = [hit for hit in candidates if params_match(name, hit.get("模型名称", ""))]
+        if not hits:
             detail = "、".join(
-                f"{hit.get('模型名称', '')}（{hit.get('__sheet__', '未知 sheet')}）"
-                for only in keys
-                for hit in rows.get(only, [])
+                f"{hit.get('模型名称', '')}（{hit.get('__sheet__', '未知 sheet')}）" for hit in candidates
             )
-            warn(f"基线名称 {name} 无法唯一匹配（{detail}），相关字段已留空，待人工确认")
-            return {}
-        only = next(iter(keys))
-        hits = rows.get(only, [])
+            warn(f"基线名称 {name} 与候选参数量不一致（{detail}），相关字段已留空，待人工确认")
+            return {}, "conflict"
         if len(hits) > 1:
             detail = "、".join(
                 f"{hit.get('模型名称', '')}（{hit.get('__sheet__', '未知 sheet')}）" for hit in hits
             )
             warn(f"基线名称 {name} 无法唯一匹配（{detail}），相关字段已留空，待人工确认")
-            return {}
-        if hits:
-            return hits[0]
-    return {}
+            return {}, "ambiguous"
+        return hits[0], "hit"
+    return {}, "new"
+
+
+def lookup_baseline(
+    name: str, baseline: tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]]
+) -> dict[str, str]:
+    return lookup_baseline_status(name, baseline)[0]
 
 
 def join_cn(names: list[str]) -> str:
@@ -926,9 +1084,60 @@ def parallel_dims(records: list[dict]) -> str:
     return "\n".join(f"{HARDWARE_NAME.get(code, code)}：{with_dims[code]}" for code in codes if code in with_dims)
 
 
+BASELINE_DERIVED_COLUMNS = {
+    TEMPLATE_FIELDS.index("系列"),
+    TEMPLATE_FIELDS.index("多卡能力"),
+    TEMPLATE_FIELDS.index("数据类型"),
+    TEMPLATE_FIELDS.index("量化"),
+    TEMPLATE_FIELDS.index("prompts（提示词）最大长度"),
+    TEMPLATE_FIELDS.index("模型权重链接"),
+}
+
+
+def reconcile_with_tutorial(name: str, items: list[dict], fallback: dict[str, str]) -> list[str]:
+    """用教程校验多卡能力与量化：只输出提示，不改变表格内容与颜色。"""
+    notes: list[str] = []
+    if not fallback:
+        return notes
+    quant: set[str] = set()
+    hardware: set[str] = set()
+    weight_hardware: set[str] = set()
+    for item in items:
+        quant |= item.get("tutorial_quant") or set()
+        hardware |= item.get("tutorial_hardware") or set()
+        weight_hardware |= item.get("weight_hardware") or set()
+
+    baseline_quant = quant_formats(fallback.get("量化", ""))
+    if quant and baseline_quant and quant != baseline_quant:
+        warn(
+            f"量化与教程不一致：{name}（基线 {format_quant(baseline_quant)}；"
+            f"教程 {format_quant(quant)}），保留基线原文，请人工确认"
+        )
+        notes.append(f"{name}｜量化：基线 {format_quant(baseline_quant)}；教程 {format_quant(quant)}")
+
+    baseline_hardware = hardware_set(fallback.get("多卡能力", ""))
+    if baseline_hardware and hardware:
+        missing = baseline_hardware - hardware
+        added = weight_hardware - baseline_hardware
+        if missing or added:
+            detail = []
+            if missing:
+                detail.append("教程未提及 " + "、".join(sorted(missing)))
+            if added:
+                detail.append("教程权重章节出现 " + "、".join(sorted(added)))
+            warn(
+                f"多卡能力与教程不一致：{name}（" + "；".join(detail) + "），保留基线原文，请人工确认"
+            )
+            notes.append(f"{name}｜多卡能力：" + "；".join(detail))
+    return notes
+
+
 def aggregate_records(
-    records: list[dict], baseline: tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]]
+    records: list[dict],
+    baseline: tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]],
+    alerts: set[str] | None = None,
 ) -> list[dict]:
+    alerts = alerts or set()
     groups: dict[tuple[str, str], list[dict]] = {}
     for record in records:
         sheet = SHEET_BY_TYPE.get(record["type"])
@@ -947,7 +1156,7 @@ def aggregate_records(
         products.sort(key=lambda code: PRODUCT_CODE_ORDER.index(code) if code in PRODUCT_CODE_ORDER else 99)
         product_text = ",".join(PRODUCT_SERIES_NAME.get(code, code) for code in products)
 
-        fallback = lookup_baseline(name, baseline)
+        fallback, status = lookup_baseline_status(name, baseline)
         cells = [
             name,
             fallback.get("系列") or derive_series(name),
@@ -971,7 +1180,36 @@ def aggregate_records(
                 if field == "模型权重链接":
                     value = value.replace("`", "")
                 cells[index] = value
-        rows.append({"sheet": sheet, "name": name, "cells": cells, "line": items[0]["line"]})
+        weight_links: list[str] = []
+        for item in items:
+            for link in item.get("weight_links") or []:
+                if link not in weight_links:
+                    weight_links.append(link)
+        if cells[12] == EMPTY and weight_links:
+            cells[12] = "\n".join(weight_links)
+        alert_columns: set[int] = set()
+        if name in alerts:
+            alert_columns |= set(range(len(TEMPLATE_FIELDS)))
+        if status in {"conflict", "ambiguous"}:
+            alert_columns |= BASELINE_DERIVED_COLUMNS
+        tutorial_notes = reconcile_with_tutorial(name, items, fallback)
+        if alert_columns:
+            flag = "alert"
+        elif status == "new":
+            flag = "new"
+        else:
+            flag = ""
+        rows.append(
+            {
+                "sheet": sheet,
+                "name": name,
+                "cells": cells,
+                "line": items[0]["line"],
+                "flag": flag,
+                "alert_columns": alert_columns,
+                "tutorial_notes": tutorial_notes,
+            }
+        )
 
     rows.sort(key=lambda row: (SHEET_ORDER.index(row["sheet"]), row["line"]))
     return rows
@@ -1000,6 +1238,45 @@ def sort_records(records: list[dict]) -> list[dict]:
     )
 
 
+COLOR_NEW = "FFC000"
+COLOR_ALERT = "FF0000"
+
+
+def load_previous_cells(path: Path) -> dict[tuple[str, str], list[str]]:
+    """读取上一版本生成表，返回 (sheet, 模型名称) -> 13 列文本。"""
+    workbook = load_workbook(path, data_only=True)
+    previous: dict[tuple[str, str], list[str]] = {}
+    for worksheet in workbook.worksheets:
+        data = list(worksheet.iter_rows(values_only=True))
+        header_index = None
+        for index, row in enumerate(data[:10]):
+            labels = ["" if cell is None else str(cell).strip() for cell in row]
+            if "模型名称" in labels:
+                header_index = index
+                break
+        if header_index is None:
+            continue
+        for row in data[header_index + 1:]:
+            if not row or not row[0]:
+                continue
+            values = ["" if cell is None else str(cell).strip() for cell in row[: len(TEMPLATE_FIELDS)]]
+            values += [""] * (len(TEMPLATE_FIELDS) - len(values))
+            previous[(worksheet.title, str(row[0]).strip())] = values
+    return previous
+
+
+def mark_changes(rows: list[dict], previous: dict[tuple[str, str], list[str]]) -> None:
+    """标出相对上一版本新增的行与发生变化的单元格。"""
+    for row in rows:
+        before = previous.get((row["sheet"], row["name"]))
+        if before is None:
+            if row.get("flag") != "alert":
+                row["flag"] = "new"
+            row["changed"] = set(range(len(TEMPLATE_FIELDS)))
+            continue
+        row["changed"] = {index for index, value in enumerate(row["cells"]) if before[index] != value}
+
+
 def write_workbook(path: Path, rows: list[dict]) -> None:
     workbook = Workbook()
     workbook.remove(workbook.active)
@@ -1007,8 +1284,17 @@ def write_workbook(path: Path, rows: list[dict]) -> None:
         worksheet = workbook.create_sheet(title=sheet)
         worksheet.append(TEMPLATE_FIELDS)
         for row in rows:
-            if row["sheet"] == sheet:
-                worksheet.append([cell if cell != "" else None for cell in row["cells"]])
+            if row["sheet"] != sheet:
+                continue
+            worksheet.append([cell if cell != "" else None for cell in row["cells"]])
+            current = worksheet.max_row
+            changed = row.get("changed") or set()
+            alert_columns = row.get("alert_columns") or set()
+            for index, cell in enumerate(worksheet[current]):
+                if index in alert_columns:
+                    cell.font = Font(color=COLOR_ALERT)
+                elif row.get("flag") == "new" or index in changed:
+                    cell.font = Font(color=COLOR_NEW)
         for cell in worksheet[1]:
             cell.font = Font(bold=True)
             cell.fill = PatternFill("solid", fgColor="D9E1F2")
@@ -1053,6 +1339,24 @@ def write_markdown(
         "",
     ]
 
+    new_names = [row["name"] for row in rows if row.get("flag") == "new"]
+    alert_names = [row["name"] for row in rows if row.get("flag") == "alert"]
+    if new_names or alert_names:
+        lines.extend(["## 标记说明", ""])
+        lines.append("- 黄色字体（xlsx）：新增模型，或相对上一版本有变化的单元格")
+        lines.append("- 红色字体（xlsx）：影响表格内容的告警涉及列（如基线无法唯一匹配）；日落口径告警整行标红")
+        if new_names:
+            lines.append("- 新增模型：" + "、".join(new_names))
+        if alert_names:
+            lines.append("- 告警模型：" + "、".join(alert_names))
+        lines.append("")
+
+    tutorial_notes = [note for row in rows for note in (row.get("tutorial_notes") or [])]
+    if tutorial_notes:
+        lines.extend(["## 教程校验提示", "", "以下差异只做提示，表格保留 v0.30.0 基线原文：", ""])
+        lines.extend(f"- {note}" for note in tutorial_notes)
+        lines.append("")
+
     for sheet in SHEET_ORDER:
         lines.extend([f"## {sheet}", ""])
         grouped = [row for row in rows if row["sheet"] == sheet]
@@ -1079,6 +1383,7 @@ def main() -> None:
     default_baseline = Path(__file__).resolve().parent.parent / "assets" / "v0.30.0_baseline.xlsx"
     parser.add_argument("--baseline-workbook", default=str(default_baseline), help="历史版本表格，默认 skill 内置 v0.30.0 基线")
     parser.add_argument("--out", help="输出目录，默认 ./model-support-list/<version>")
+    parser.add_argument("--previous", help="上一版本生成表（xlsx），用于标出新增模型与变化单元格")
     args = parser.parse_args()
 
     if args.source:
@@ -1115,6 +1420,20 @@ def main() -> None:
     if release_removed:
         print("[SKIP] 发布说明标注日落，未写入：" + "、".join(release_removed))
 
+    for record in records:
+        meta: dict[str, object] = tutorials.get(record.get("doc", ""), {})
+        weight_map: dict[str, list[str]] = meta.get("weight_links") or {}
+        merged: list[str] = []
+        for item in list(weight_map.get(record["name"], [])) + list(weight_map.get("", [])):
+            if item not in merged:
+                merged.append(item)
+        record["weight_links"] = merged
+        quant_map: dict[str, set[str]] = meta.get("quantization") or {}
+        specific = quant_map.get(record["name"])
+        record["tutorial_quant"] = set(specific) if specific else set(quant_map.get("", set()))
+        record["tutorial_hardware"] = meta.get("hardware") or set()
+        record["weight_hardware"] = meta.get("weight_hardware") or set()
+
     inconsistent: dict[str, dict[str, bool]] = {}
     for record in records:
         flags = {
@@ -1143,7 +1462,13 @@ def main() -> None:
     else:
         warn(f"未找到基线工作簿 {baseline_path}，缺失字段将留空")
 
-    rows = aggregate_records(records, baseline)
+    rows = aggregate_records(records, baseline, set(inconsistent))
+    if args.previous:
+        previous_path = Path(args.previous)
+        if not previous_path.exists():
+            fail(f"上一版本表格不存在：{previous_path}")
+        mark_changes(rows, load_previous_cells(previous_path))
+        print(f"[DIFF] 已对比上一版本 {previous_path}")
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     source_url = f"https://github.com/{REPO}/blob/{pin}/{source_path}"
 

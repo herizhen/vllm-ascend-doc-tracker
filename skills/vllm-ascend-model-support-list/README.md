@@ -96,7 +96,10 @@ model-support-list/v0.34.0/
 ## 维护
 
 - **扩展回填范围**：可将完整 v0.30.0 工作簿按模型名称去重合并进 `assets/v0.30.0_baseline.xlsx`（当前已合并 26 个模型，含 v0.30.0 的 Qwen3-8B/14B）；脚本按“模型名称”自动匹配，同名多条会留空并告警。
-- **基线匹配**：忽略参数量后缀，`GLM5.1-744B` 与 `GLM-5.1` 视为同一模型；去掉后缀后重名多条时留空并告警。
+- **基线匹配**：参数量后缀仅在参数唯一时可忽略，`GLM5.1-744B` 与 `GLM-5.1` 视为同一模型；同一基础型号在基线有多个参数版本，或参数量与源表不一致时，字段留空并告警。
+- **颜色标记**：工作簿中新增模型与相对上一版本变化的单元格为黄色字体；告警只标红涉及列（多卡能力、量化），无法定位列的告警整行标红；传 `--previous <上一版 xlsx>` 可标出字段级变化。
+- **权重链接**：优先取 v0.30.0 基线；基线没有时从该模型教程的 Model Weight 章节提取 ModelScope / Hugging Face / Modelers 链接，输出 `来源（版本）：\`URL\``（版本取自链接末段，如 w4a8），跳过 draft 权重。
+- **教程校验**：对基线命中的模型，量化比对教程 Model Weight 表格的量化格式，多卡能力比对教程提及的硬件范围；不一致时 `[WARN]` 并写入 Markdown“教程校验提示”，表格保留基线原文、不标色。
 - **日落模型**：交叉校验 tutorial discontinued、`release_notes` 和 supported_models；部署段按模型指向 historical version documentation 时作为补充信号。supported_models=✅ 时仍写入并 `[WARN]` 提示不一致；泛指型号拆分出的日落规格仍排除。
 - **新增厂商**：在 `scripts/gen_model_support_list.py` 的 `VENDOR_PREFIXES` 中补充前缀。
 - **新增硬件页签**：补充 `PRODUCT_SERIES`、`PRODUCT_SERIES_NAME` 映射。
