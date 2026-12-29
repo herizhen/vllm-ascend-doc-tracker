@@ -314,6 +314,21 @@ def parse_discontinued(text: str) -> dict[str, str]:
     return result
 
 
+def parse_deployment_sunset(text: str) -> set[str]:
+    """解析日落说明中指向 historical version documentation 的模型，按模型而非整篇教程判定。"""
+    result: set[str] = set()
+    for paragraph in re.split(r"\n\s*\n", text):
+        if "historical version document" not in paragraph.lower():
+            continue
+        for match in re.finditer(
+            r"`?([A-Za-z0-9][A-Za-z0-9.\-]*)`?\s*(?:model(?:s)?)?\s+(?:has|have)\s+been\s+discontinued",
+            paragraph,
+            re.IGNORECASE,
+        ):
+            result.add(match.group(1))
+    return result
+
+
 def load_release_notes(ref: str) -> str:
     """下载目标版本的 release_notes，用于识别官方标注的日落模型。"""
     quoted = urllib.parse.quote(ref, safe="/")
@@ -395,10 +410,7 @@ def load_tutorials(links: list[str], source_path: str, ref: str) -> dict[str, di
             "title": title,
             "models": parse_tutorial_models(title),
             "discontinued": parse_discontinued(text),
-            "deployment_sunset": (
-                "historical version document" in text.lower()
-                or not re.search(r"(vllm serve|docker run|python -m vllm|LLM\()", text)
-            ),
+            "deployment_sunset_models": parse_deployment_sunset(text),
         }
     return cache
 
@@ -457,7 +469,7 @@ def expand_by_tutorial(
             since = discontinued.get(record["name"])
             if since and version_at_least(version, since):
                 item["tutorial_sunset"] = True
-            if meta.get("deployment_sunset"):
+            if record["name"] in meta.get("deployment_sunset_models", set()):
                 item["deploy_sunset"] = True
             output.append(item)
     return output, expanded, sorted(removed), sorted(excluded)

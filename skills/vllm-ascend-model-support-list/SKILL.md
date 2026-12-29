@@ -18,7 +18,7 @@ description: Build the Ascend model support list from the vLLM Ascend releases/v
 
 1. **唯一来源**：目标版本分支 `releases/vX.Y.Z` 最新提交下的 `docs/source/user_guide/support_matrix/supported_models.md`（旧版本为 `docs/source/user_guide/supported_models.md`，脚本自动回退）。
 2. **不依赖正式 tag**：不等 `vX.Y.Z` 正式发布，也不使用 tag 快照；默认以执行时刻的分支 HEAD 为准。
-3. **禁止替代来源**：main 分支、readthedocs 渲染页、issue、上一版本列表、人工记忆均不得作为字段数据来源；模型 tutorial 仅用于识别泛指型号覆盖的具体规格、日落说明和部署段是否指向 historical version documentation；`release_notes` 仅用于识别官方标注的日落模型；`supported_models` 的 ✅ 是最终收录依据。
+3. **禁止替代来源**：main 分支、readthedocs 渲染页、issue、上一版本列表、人工记忆均不得作为字段数据来源；模型 tutorial 仅用于识别泛指型号覆盖的具体规格、日落说明和部署段是否按模型指向 historical version documentation；`release_notes` 仅用于识别官方标注的日落模型；`supported_models` 的 ✅ 是最终收录依据。
 4. **只收录 ✅**：仅保留 `Support` 列等于 ✅（Supported）的行。🔵 Experimental、🟡 Unverified、🔴 Unmaintained、❌ Unsupported 一律不收录，不降级、不推测、不合并。
 5. **全量重生成**：每次以执行时刻的分支 HEAD 重新生成，禁止在上一版本列表上增删修补。上一版本有、本次不是 ✅ 的模型必须消失。
 6. **不改写数据**：模型名照抄源表显示名（仅去掉 Markdown 链接和 `(Experimental)` 后缀），不中文化、不合并型号、不补充源中没有的模型；若源表条目为泛指型号且教程标题括号列出具体规格（如 Qwen3-Dense、Qwen3-VL、Qwen3.5-Dense），按教程列出的具体规格拆分为多行；落日判断以 `supported_models` 的 ✅ 为最终收录依据：直接 ✅ 模型若 tutorial、`release_notes` 或部署段标注日落，仍写入并打印 `[WARN]` 提示文档不一致；泛指型号拆分出的具体规格若 tutorial 或 `release_notes` 标注日落，则不写入；平台口径明确不写入的规格（`Qwen3-0.6B`、`Qwen3-1.7B`、`Qwen3-4B`）不写入。
