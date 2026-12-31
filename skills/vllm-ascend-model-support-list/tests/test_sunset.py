@@ -211,13 +211,13 @@ class TutorialWeightLinkTest(unittest.TestCase):
 
         self.assertEqual(
             links["Qwen3-VL-8B"],
-            ["modelscope：https://modelscope.cn/models/Qwen/Qwen3-VL-8B-Instruct"],
+            ["ModelScope：`https://modelscope.cn/models/Qwen/Qwen3-VL-8B-Instruct`"],
         )
         self.assertEqual(
             links["Qwen3-VL-32B"],
             [
-                "modelscope：https://modelscope.cn/models/Qwen/Qwen3-VL-32B-Instruct",
-                "huggingface：https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct",
+                "ModelScope：`https://modelscope.cn/models/Qwen/Qwen3-VL-32B-Instruct`",
+                "Hugging Face：`https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct`",
             ],
         )
         self.assertNotIn("draft", str(links).lower())
@@ -248,44 +248,56 @@ class TutorialWeightLinkTest(unittest.TestCase):
         self.assertEqual(
             links[""],
             [
-                "modelscope（w4a8）：https://www.modelscope.cn/models/Eco-Tech/Kimi-K3.1-Pro-w4a8",
-                "modelscope（w4a8-mxfp）：https://www.modelscope.cn/models/Eco-Tech/Kimi-K3.1-Pro-w4a8-mxfp",
+                "ModelScope（w4a8）：`https://www.modelscope.cn/models/Eco-Tech/Kimi-K3.1-Pro-w4a8`",
+                "ModelScope（w4a8-mxfp）：`https://www.modelscope.cn/models/Eco-Tech/Kimi-K3.1-Pro-w4a8-mxfp`",
             ],
         )
 
+    def test_normalize_weight_line(self):
+        self.assertEqual(
+            module.normalize_weight_line(
+                "modelscope（A3）：https://www.modelscope.cn/models/Eco-Tech/DeepSeek-V4.1-Flash-w8a8"
+            ),
+            "ModelScope（A3）：`https://www.modelscope.cn/models/Eco-Tech/DeepSeek-V4.1-Flash-w8a8`",
+        )
+        self.assertEqual(
+            module.normalize_weight_line("huggingface：https://huggingface.co/Qwen/Qwen3-8B"),
+            "Hugging Face：`https://huggingface.co/Qwen/Qwen3-8B`",
+        )
+        self.assertEqual(
+            module.normalize_weight_line("modelers：`https://modelers.cn/models/a`"),
+            "Modelers：`https://modelers.cn/models/a`",
+        )
+        self.assertEqual(module.normalize_weight_line("未知格式"), "未知格式")
+
+    def test_docs_section_url(self):
+        base = "https://docs.vllm.ai/projects/ascend/en/v0.34.0rc/user_guide/support_matrix/supported_models.html"
+        self.assertEqual(
+            module.docs_section_url(base, module.SHEET_MULTIMODAL_UNDERSTANDING),
+            f"{base}#multimodal-language-models",
+        )
+        self.assertEqual(
+            module.docs_section_url(base, module.SHEET_LLM), f"{base}#text-only-language-models"
+        )
+        self.assertEqual(module.docs_section_url(base, module.SHEET_EMBEDDING), f"{base}#pooling-models")
+        self.assertEqual(module.docs_section_url(base, module.SHEET_MULTIMODAL_GENERATION), "")
+
+    def test_vendor_series_limited_categories(self):
+        cases = {
+            "Qwen3.8-Flash-Next": "Qwen",
+            "DeepSeek-V4.1-Flash-1017": "DeepSeek",
+            "GLM5.1-744B": "GLM",
+            "Kimi-K3.1-Pro": "Kimi",
+            "MiniMax-M3.1-Flash": "MiniMax",
+            "Hunyuan-Video-1.0": "Hunyuan",
+            "Step-5-Preview": "others",
+            "SigLIP2": "others",
+        }
+        for name, expected in cases.items():
+            self.assertEqual(module.vendor_series(name), expected, name)
+
     def test_extract_weight_links_without_section(self):
         self.assertEqual(module.extract_weight_links("# Model\n\nNo weights here.", []), {})
-
-    def test_merge_weight_links_requires_modelscope(self):
-        self.assertTrue(module.has_modelscope("ModelScope：https://example.com"))
-        self.assertFalse(module.has_modelscope("huggingface：https://example.com"))
-        self.assertEqual(
-            module.merge_weight_links(
-                "Qwen3-8B",
-                "modelscope：https://example.com/Qwen3-8B",
-                ["huggingface：https://example.com/Qwen3-8B"],
-            ),
-            "modelscope：https://example.com/Qwen3-8B",
-        )
-        self.assertEqual(
-            module.merge_weight_links(
-                "GLM-5.2",
-                "modelers：https://example.com/GLM-5.2",
-                [
-                    "modelscope：https://example.com/GLM-5.2-w8a8",
-                    "modelscope：https://example.com/GLM-5.3-w8a8",
-                ],
-            ),
-            "modelscope：https://example.com/GLM-5.2-w8a8",
-        )
-        self.assertEqual(
-            module.merge_weight_links(
-                "Step-5-Preview",
-                "",
-                ["modelscope（w8a8）：https://example.com/Step-5-Preview-w8a8"],
-            ),
-            "modelscope（w8a8）：https://example.com/Step-5-Preview-w8a8",
-        )
 
 
 class TutorialReconcileTest(unittest.TestCase):
@@ -329,7 +341,7 @@ class TutorialReconcileTest(unittest.TestCase):
         notes = module.reconcile_with_tutorial("Test-Model", items, fallback)
         self.assertEqual(len(notes), 2)
         self.assertTrue(notes[0].startswith("Test-Model｜量化"))
-        self.assertTrue(notes[1].startswith("Test-Model｜多卡能力"))
+        self.assertTrue(notes[1].startswith("Test-Model｜硬件规格"))
 
     def test_reconcile_keeps_flag_when_consistent(self):
         fallback = {"多卡能力": "Atlas 800I A2 推理服务器", "量化": "W8A8量化：支持"}

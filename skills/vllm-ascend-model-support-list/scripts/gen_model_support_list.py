@@ -62,6 +62,15 @@ PRODUCT_ORDER = ["Ascend 950PR&950DT", "Atlas A2/A3", "Atlas 300I Duo"]
 TEMPLATE_FIELDS = [
     "模型名称",
     "系列",
+    "硬件规格",
+    "产品系列",
+    "参考链接",
+]
+
+# v0.30.0 基线与旧版产物仍是 13 列，回填时按旧列名读取
+BASELINE_FIELDS = [
+    "模型名称",
+    "系列",
     "多卡能力",
     "数据类型",
     "量化",
@@ -85,33 +94,11 @@ SHEET_BY_TYPE = {
     "池化模型": SHEET_EMBEDDING,
     "多模态模型": SHEET_MULTIMODAL_UNDERSTANDING,
 }
-COLUMN_WIDTHS = [30, 22, 18, 12, 20, 10, 12, 12, 12, 12, 26, 24, 34]
+COLUMN_WIDTHS = [30, 18, 46, 40, 70]
 
 FORBIDDEN_WORDS = ["吞吐", "时延", "加速比", "tokens/s", "throughput", "latency"]
 
-VENDOR_PREFIXES = sorted(
-    [
-        "DeepSeek",
-        "Qwen",
-        "GLM",
-        "Kimi",
-        "MiniMax",
-        "Gemma",
-        "SigLIP",
-        "Llama",
-        "Mistral",
-        "InternLM",
-        "Baichuan",
-        "ERNIE",
-        "Hunyuan",
-        "Granite",
-        "Step",
-        "Phi",
-        "Hy",
-    ],
-    key=len,
-    reverse=True,
-)
+SERIES_CATEGORIES = ["Qwen", "DeepSeek", "GLM", "Kimi", "MiniMax", "Hunyuan"]
 
 _WARNED_TABS: set[str] = set()
 
@@ -303,10 +290,44 @@ def parse_tutorial_models(title: str) -> list[str]:
 
 
 WEIGHT_SOURCE_PATTERNS = (
-    (re.compile(r"^model\s*scope$", re.IGNORECASE), "modelscope"),
-    (re.compile(r"^hugging\s*face$", re.IGNORECASE), "huggingface"),
-    (re.compile(r"^modelers?$", re.IGNORECASE), "modelers"),
+    (re.compile(r"^model\s*scope$", re.IGNORECASE), "ModelScope"),
+    (re.compile(r"^hugging\s*face$", re.IGNORECASE), "Hugging Face"),
+    (re.compile(r"^modelers?$", re.IGNORECASE), "Modelers"),
 )
+
+SOURCE_NAMES = {
+    "modelscope": "ModelScope",
+    "modelers": "Modelers",
+    "huggingface": "Hugging Face",
+    "hugging face": "Hugging Face",
+}
+
+DOCS_SECTIONS = {
+    SHEET_LLM: "text-only-language-models",
+    SHEET_EMBEDDING: "pooling-models",
+    SHEET_MULTIMODAL_UNDERSTANDING: "multimodal-language-models",
+}
+
+
+def docs_section_url(docs_base: str, sheet: str) -> str:
+    anchor = DOCS_SECTIONS.get(sheet)
+    return f"{docs_base}#{anchor}" if docs_base and anchor else ""
+
+
+def normalize_weight_line(line: str) -> str:
+    """统一权重链接来源名与反引号，保留基线的硬件括号。"""
+    text = line.strip()
+    match = re.match(
+        r"^(modelscope|modelers|hugging\s*face)\s*(（[^）]*）)?\s*：\s*`?(https?://[^`\s]+)`?$",
+        text,
+        re.IGNORECASE,
+    )
+    if not match:
+        return text
+    source_key = re.sub(r"\s+", " ", match.group(1).lower())
+    source = SOURCE_NAMES.get(source_key, match.group(1))
+    qualifier = match.group(2) or ""
+    return f"{source}{qualifier}：`{match.group(3)}`"
 
 
 def weight_section(text: str) -> str:
@@ -416,7 +437,7 @@ def extract_weight_links(text: str, models: list[str]) -> dict[str, list[str]]:
                 continue
             version = weight_version_from_url(url)
             label_text = f"{source}（{version}）" if version else source
-            item = f"{label_text}：{url}"
+            item = f"{label_text}：`{url}`"
             if item not in items:
                 items.append(item)
         if not items:
@@ -759,32 +780,13 @@ def parse(text: str) -> list[dict]:
     return records
 
 
-def derive_series(name: str) -> str:
-    """取具体型号系列：Qwen 保留版本与子系列（如 Qwen3.6、Qwen3-VL、Qwen3.5-Dense），其他厂商取厂商标识（如 DeepSeek、GLM、MiniMax、kimi）。"""
-    families: list[str] = []
-    for part in re.split(r"\s+/\s+", name):
-        text = part.strip()
-        lowered = text.lower()
-        vendor = next((prefix for prefix in VENDOR_PREFIXES if lowered.startswith(prefix.lower())), "")
-        if not vendor:
-            match = re.match(r"[A-Za-z]+", text)
-            vendor = match.group(0) if match else text.split("-")[0]
-        if vendor.lower() == "kimi":
-            vendor = "kimi"
-        if vendor.lower() == "qwen":
-            tokens = text.split("-")
-            while len(tokens) > 1 and (
-                PARAM_TOKEN.fullmatch(tokens[-1])
-                or re.fullmatch(r"\d{4}", tokens[-1])
-                or tokens[-1].lower() in {"flash", "next", "pro", "preview", "instruct", "thinking", "base"}
-            ):
-                tokens.pop()
-            series = "-".join(tokens)
-        else:
-            series = vendor
-        if series and series not in families:
-            families.append(series)
-    return " / ".join(families)
+def vendor_series(name: str) -> str:
+    """系列只保留厂商级分类：Qwen、DeepSeek、GLM、Kimi、MiniMax、Hunyuan、others。"""
+    lowered = name.strip().lower()
+    for vendor in SERIES_CATEGORIES:
+        if lowered.startswith(vendor.lower()):
+            return vendor
+    return "others"
 
 
 PRODUCT_CODE_ORDER = ["A2", "A3", "950", "300I"]
@@ -932,7 +934,7 @@ def load_baseline_workbook(path: Path) -> tuple[dict[str, list[dict[str, str]]],
                 continue
             record: dict[str, str] = {"__sheet__": worksheet.title}
             for index, field in enumerate(header):
-                if field in TEMPLATE_FIELDS and index < len(row):
+                if (field in BASELINE_FIELDS or field in TEMPLATE_FIELDS) and index < len(row):
                     value = row[index]
                     record[field] = str(value).strip() if value is not None else ""
             model_name = str(row[name_index])
@@ -1084,37 +1086,9 @@ def parallel_dims(records: list[dict]) -> str:
     return "\n".join(f"{HARDWARE_NAME.get(code, code)}：{with_dims[code]}" for code in codes if code in with_dims)
 
 
-def has_modelscope(text: str) -> bool:
-    return "modelscope" in (text or "").lower()
-
-
-def merge_weight_links(name: str, baseline_links: str, tutorial_links: list[str]) -> str:
-    """基线含 ModelScope 时沿用基线；否则用教程中匹配该模型的链接；统一去掉反引号。"""
-    baseline = (baseline_links or "").replace("`", "").strip()
-    candidates = [link.replace("`", "").strip() for link in tutorial_links if link.strip()]
-    if baseline and has_modelscope(baseline):
-        return baseline
-    if baseline:
-        matched = [link for link in candidates if name.lower() in link.lower()]
-        if any(has_modelscope(link) for link in matched):
-            return "\n".join(matched)
-        return baseline
-    return "\n".join(candidates)
-
-
-def validate_modelscope(rows: list[dict]) -> None:
-    missing = [row["name"] for row in rows if not has_modelscope(str(row["cells"][12]))]
-    if missing:
-        fail("模型权重链接缺少 ModelScope 链接：" + "、".join(missing))
-
-
 BASELINE_DERIVED_COLUMNS = {
-    TEMPLATE_FIELDS.index("系列"),
-    TEMPLATE_FIELDS.index("多卡能力"),
-    TEMPLATE_FIELDS.index("数据类型"),
-    TEMPLATE_FIELDS.index("量化"),
-    TEMPLATE_FIELDS.index("prompts（提示词）最大长度"),
-    TEMPLATE_FIELDS.index("模型权重链接"),
+    TEMPLATE_FIELDS.index("硬件规格"),
+    TEMPLATE_FIELDS.index("参考链接"),
 }
 
 
@@ -1150,15 +1124,16 @@ def reconcile_with_tutorial(name: str, items: list[dict], fallback: dict[str, st
             if added:
                 detail.append("教程权重章节出现 " + "、".join(sorted(added)))
             warn(
-                f"多卡能力与教程不一致：{name}（" + "；".join(detail) + "），保留基线原文，请人工确认"
+                f"硬件规格与教程不一致：{name}（" + "；".join(detail) + "），保留基线原文，请人工确认"
             )
-            notes.append(f"{name}｜多卡能力：" + "；".join(detail))
+            notes.append(f"{name}｜硬件规格：" + "；".join(detail))
     return notes
 
 
 def aggregate_records(
     records: list[dict],
     baseline: tuple[dict[str, list[dict[str, str]]], dict[str, set[str]]],
+    docs_base: str,
     alerts: set[str] | None = None,
 ) -> list[dict]:
     alerts = alerts or set()
@@ -1181,35 +1156,38 @@ def aggregate_records(
         product_text = ",".join(PRODUCT_SERIES_NAME.get(code, code) for code in products)
 
         fallback, status = lookup_baseline_status(name, baseline)
-        cells = [
-            name,
-            fallback.get("系列") or derive_series(name),
-            EMPTY,
-            EMPTY,
-            EMPTY,
-            aggregate_feature(items, lambda item: str(item["features"].get("mtp", ""))),
-            parallel_dims(items),
-            aggregate_feature(items, lambda item: str(item["features"].get("eplb", ""))),
-            aggregate_feature(items, lambda item: service_status(item["features"])),
-            aggregate_feature(items, lambda item: long_seq_status(item["features"])),
-            EMPTY,
-            product_text,
-            EMPTY,
-        ]
-        for index, field in enumerate(TEMPLATE_FIELDS):
-            if index < 2 or not fallback.get(field):
-                continue
-            if cells[index] == EMPTY or sheet == SHEET_EMBEDDING:
-                value = fallback[field]
-                if field == "模型权重链接":
-                    value = value.replace("`", "")
-                cells[index] = value
-        weight_links: list[str] = []
+        hardware = fallback.get("多卡能力", "")
+
+        baseline_links: list[str] = []
+        baseline_link = fallback.get("模型权重链接", "")
+        if baseline_link:
+            for line in baseline_link.splitlines():
+                normalized = normalize_weight_line(line)
+                if normalized and normalized not in baseline_links:
+                    baseline_links.append(normalized)
+        tutorial_links: list[str] = []
         for item in items:
             for link in item.get("weight_links") or []:
-                if link not in weight_links:
-                    weight_links.append(link)
-        cells[12] = merge_weight_links(name, str(cells[12]), weight_links)
+                if link not in tutorial_links:
+                    tutorial_links.append(link)
+        links = baseline_links or tutorial_links
+        if baseline_links and not any("modelscope" in link.lower() for link in baseline_links):
+            matched = [link for link in tutorial_links if name.lower() in link.lower()]
+            if any("modelscope" in link.lower() for link in matched):
+                links = matched
+        if links and not any("modelscope" in link.lower() for link in links):
+            warn(f"参考链接缺少 ModelScope：{name}")
+        section_url = docs_section_url(docs_base, sheet)
+        if section_url:
+            links.append(f"supported models：\n`{section_url}`")
+
+        cells = [
+            name,
+            vendor_series(name),
+            hardware or EMPTY,
+            product_text,
+            "\n".join(links),
+        ]
         alert_columns: set[int] = set()
         if name in alerts:
             alert_columns |= set(range(len(TEMPLATE_FIELDS)))
@@ -1279,11 +1257,16 @@ def load_previous_cells(path: Path) -> dict[tuple[str, str], list[str]]:
                 break
         if header_index is None:
             continue
+        header = ["" if cell is None else str(cell).strip() for cell in data[header_index]]
+        positions = {field: header.index(field) for field in TEMPLATE_FIELDS if field in header}
         for row in data[header_index + 1:]:
             if not row or not row[0]:
                 continue
-            values = ["" if cell is None else str(cell).strip() for cell in row[: len(TEMPLATE_FIELDS)]]
-            values += [""] * (len(TEMPLATE_FIELDS) - len(values))
+            values = ["" for _ in TEMPLATE_FIELDS]
+            for index, field in enumerate(TEMPLATE_FIELDS):
+                position = positions.get(field)
+                if position is not None and position < len(row) and row[position] is not None:
+                    values[index] = str(row[position]).strip()
             previous[(worksheet.title, str(row[0]).strip())] = values
     return previous
 
@@ -1407,6 +1390,7 @@ def main() -> None:
     parser.add_argument("--baseline-workbook", default=str(default_baseline), help="历史版本表格，默认 skill 内置 v0.30.0 基线")
     parser.add_argument("--out", help="输出目录，默认 ./model-support-list/<version>")
     parser.add_argument("--previous", help="上一版本生成表（xlsx），用于标出新增模型与变化单元格")
+    parser.add_argument("--docs-version", help="参考链接指向的文档版本，默认 <version>rc，如 v0.34.0rc")
     args = parser.parse_args()
 
     if args.source:
@@ -1485,8 +1469,12 @@ def main() -> None:
     else:
         warn(f"未找到基线工作簿 {baseline_path}，缺失字段将留空")
 
-    rows = aggregate_records(records, baseline, set(inconsistent))
-    validate_modelscope(rows)
+    docs_version = args.docs_version or f"{version}rc"
+    docs_base = (
+        f"https://docs.vllm.ai/projects/ascend/en/{docs_version}"
+        "/user_guide/support_matrix/supported_models.html"
+    )
+    rows = aggregate_records(records, baseline, docs_base, set(inconsistent))
     if args.previous:
         previous_path = Path(args.previous)
         if not previous_path.exists():
